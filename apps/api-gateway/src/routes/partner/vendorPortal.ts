@@ -1,0 +1,253 @@
+/**
+ * Vendor Portal routes — authenticated with vendor JWT (role = 'vendor')
+ *
+ * GET    /api/v1/vendor/projects          — vendor's assigned projects
+ * GET    /api/v1/vendor/projects/:id      — project detail + vendor's checklist items
+ * PATCH  /api/v1/vendor/checklist/:itemId — update task status
+ * GET    /api/v1/vendor/documents/:projectId — list vendor's uploaded documents
+ * POST   /api/v1/vendor/documents/:projectId — upload a document (receipt, contract, invoice)
+ * DELETE /api/v1/vendor/documents/:docId  — delete own unapproved document
+ */
+
+import { Router, Request, Response } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { pool } from '../../lib/db';
+import { jwtVerify } from '../../middleware/auth';
+import { sendDocumentSubmitted } from '../../lib/mailer';
+
+const router = Router();
+
+// Vendor-only guard
+router.use(jwtVerify, (req: any, res: Response, next: any) => {
+  if (req.user?.role !== 'vendor' || !req.user?.vendor_id) {
+    return res.status(403).json({ error: 'Vendor access required' });
+  }
+  next();
+});
+
+function getVendorId(req: Request): string {
+  return (req.user as any).vendor_id;
+}
+
+// ── Multer — local upload for vendor docs ─────────────────────────────────────
+const UPLOAD_DIR = path.join(process.env.UPLOAD_DIR || './uploads', 'vendor-docs');
+if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const ALLOWED_TYPES = [
+  'application/pdf',
+  'image/jpeg', 'image/png', 'image/webp',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+];
+
+const upload = multer({
+  dest: UPLOAD_DIR,
+  limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_TYPES.includes(file.mimetype)) cb(null, true);
+    else cb(new Error('File type not allowed. Permitted: PDF, JPG, PNG, Word, Excel'));
+  },
+});
+
+// ── GET /projects ──────────────────────────────────────────────────────────────
+router.get('/projects', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const result = await pool.query(
+      `SELECT fp.id, fp.name, fp.city, fp.status, fp.priority,
+              fp.expected_launch_date, fp.start_date,
+              (SELECT COUNT(*)::int FROM franchise_checklist_items fci WHERE fci.project_id = fp.id AND fci.assigned_to_vendor = true) AS total_tasks,
+              (SELECT COUNT(*)::int FROM franchise_checklist_items fci WHERE fci.project_id = fp.id AND fci.assigned_to_vendor = true AND fci.status = 'completed') AS completed_tasks
+       FROM franchise_projects fp
+       WHERE fp.franchise_vendor_id = $1 AND fp.deleted_at IS NULL
+       ORDER BY fp.created_at DESC`,
+      [vendorId]
+    );
+    return res.json(result.rows);
+  } catch (err) { console.error('[vendor/projects]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── GET /projects/:id ──────────────────────────────────────────────────────────
+router.get('/projects/:id', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const proj = await pool.query(
+      `SELECT fp.id, fp.name, fp.city, fp.status, fp.priority, fp.expected_launch_date, fp.start_date
+       FROM franchise_projects fp
+       WHERE fp.id = $1 AND fp.franchise_vendor_id = $2 AND fp.deleted_at IS NULL`,
+      [req.params.id, vendorId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+
+    const items = await pool.query(
+      `SELECT id, category, title, description, owner, is_required, status, assigned_to_vendor, due_date
+       FROM franchise_checklist_items
+       WHERE project_id = $1 AND assigned_to_vendor = true
+       ORDER BY category, sort_order`,
+      [req.params.id]
+    );
+    return res.json({ ...proj.rows[0], checklist: items.rows });
+  } catch (err) { console.error('[vendor/projects/:id]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── PATCH /checklist/:itemId ───────────────────────────────────────────────────
+router.patch('/checklist/:itemId', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const { status, notes } = req.body;
+
+    if (!status || !['pending','in_progress','completed','blocked','not_applicable'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status' });
+    }
+
+    const check = await pool.query(
+      `SELECT fci.id, fci.project_id
+       FROM franchise_checklist_items fci
+       JOIN franchise_projects fp ON fp.id = fci.project_id
+       WHERE fci.id = $1 AND fp.franchise_vendor_id = $2 AND fci.assigned_to_vendor = true AND fp.deleted_at IS NULL`,
+      [req.params.itemId, vendorId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'Task not found' });
+
+    const result = await pool.query(
+      `UPDATE franchise_checklist_items
+       SET status = $1,
+           completed_at = CASE WHEN $1 = 'completed' THEN now() ELSE completed_at END,
+           notes = COALESCE($2, notes),
+           updated_at = now()
+       WHERE id = $3 RETURNING id, status, notes`,
+      [status, notes || null, req.params.itemId]
+    );
+
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_vendor_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'TASK_STATUS_UPDATED','checklist_item',$3,$4)`,
+      [check.rows[0].project_id, vendorId, req.params.itemId, JSON.stringify({ status })]
+    ).catch(() => {});
+
+    return res.json(result.rows[0]);
+  } catch (err) { console.error('[vendor/checklist PATCH]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── GET /documents/:projectId ──────────────────────────────────────────────────
+router.get('/documents/:projectId', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    // Confirm project belongs to this vendor
+    const proj = await pool.query(
+      `SELECT id FROM franchise_projects WHERE id=$1 AND franchise_vendor_id=$2 AND deleted_at IS NULL`,
+      [req.params.projectId, vendorId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+
+    const docs = await pool.query(
+      `SELECT d.id, d.file_name, d.mime_type, d.file_size_bytes, d.category,
+              d.version, d.is_latest, d.notes, d.created_at,
+              fci.title AS checklist_item_title
+       FROM franchise_project_documents d
+       LEFT JOIN franchise_checklist_items fci ON fci.id = d.checklist_item_id
+       WHERE d.project_id = $1 AND d.uploaded_by_vendor_id = $2 AND d.deleted_at IS NULL
+       ORDER BY d.created_at DESC`,
+      [req.params.projectId, vendorId]
+    );
+    return res.json(docs.rows);
+  } catch (err) { console.error('[vendor/documents GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /documents/:projectId — upload document ───────────────────────────────
+router.post('/documents/:projectId', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const file = (req as any).file;
+    if (!file) return res.status(400).json({ error: 'No file uploaded' });
+
+    // Confirm project belongs to vendor
+    const proj = await pool.query(
+      `SELECT fp.id, fp.name FROM franchise_projects fp WHERE fp.id=$1 AND fp.franchise_vendor_id=$2 AND fp.deleted_at IS NULL`,
+      [req.params.projectId, vendorId]
+    );
+    if (proj.rows.length === 0) {
+      fs.unlink(file.path, () => {});
+      return res.status(404).json({ error: 'Project not found' });
+    }
+
+    const { category, notes, checklist_item_id } = req.body;
+
+    // Store file path relative to UPLOAD_DIR
+    const relPath = path.relative(process.env.UPLOAD_DIR || './uploads', file.path);
+
+    const result = await pool.query(
+      `INSERT INTO franchise_project_documents
+         (project_id, checklist_item_id, file_name, mime_type, file_size_bytes, category,
+          drive_file_id, uploaded_by_vendor_id, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       RETURNING id, file_name, mime_type, file_size_bytes, category, created_at`,
+      [req.params.projectId,
+       checklist_item_id || null,
+       file.originalname,
+       file.mimetype,
+       file.size,
+       category || 'other',
+       relPath,          // stored in drive_file_id as local path until Phase 2 Google Drive
+       vendorId,
+       notes || null]
+    );
+
+    // Get vendor name for notification
+    const vendorRow = await pool.query('SELECT name FROM franchise_vendors WHERE id=$1', [vendorId]);
+    const vendorName = vendorRow.rows[0]?.name || 'Vendor';
+
+    // Notify franchisor
+    const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+    sendDocumentSubmitted({
+      projectName: proj.rows[0].name,
+      deliverableName: category || 'Document',
+      submittedBy: vendorName,
+      fileName: file.originalname,
+      projectUrl: `${FRONTEND_URL}/franchise-admin/projects/${req.params.projectId}`,
+    }).catch(() => {});
+
+    // Activity log
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_vendor_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'DOCUMENT_UPLOADED','document',$3,$4)`,
+      [req.params.projectId, vendorId, result.rows[0].id, JSON.stringify({ file_name: file.originalname })]
+    ).catch(() => {});
+
+    return res.status(201).json(result.rows[0]);
+  } catch (err: any) {
+    if ((req as any).file) fs.unlink((req as any).file.path, () => {});
+    console.error('[vendor/documents POST]', err);
+    return res.status(500).json({ error: err.message || 'Upload failed' });
+  }
+});
+
+// ── DELETE /documents/:docId ───────────────────────────────────────────────────
+router.delete('/documents/:docId', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const doc = await pool.query(
+      `SELECT id, drive_file_id FROM franchise_project_documents
+       WHERE id=$1 AND uploaded_by_vendor_id=$2 AND deleted_at IS NULL`,
+      [req.params.docId, vendorId]
+    );
+    if (doc.rows.length === 0) return res.status(404).json({ error: 'Document not found' });
+
+    // Soft delete
+    await pool.query(`UPDATE franchise_project_documents SET deleted_at=now() WHERE id=$1`, [req.params.docId]);
+
+    // Remove physical file if stored locally
+    try {
+      const filePath = path.join(process.env.UPLOAD_DIR || './uploads', doc.rows[0].drive_file_id);
+      if (fs.existsSync(filePath)) fs.unlink(filePath, () => {});
+    } catch { /* non-critical */ }
+
+    return res.json({ success: true });
+  } catch (err) { console.error('[vendor/documents DELETE]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+export default router;

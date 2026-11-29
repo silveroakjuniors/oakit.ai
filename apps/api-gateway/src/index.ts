@@ -65,6 +65,10 @@ import adminAiUsageRouter from './routes/admin/aiUsage';
 import franchiseDashboardRouter from './routes/franchise/dashboard';
 import franchiseCurriculumRouter from './routes/franchise/curriculum';
 import franchiseSchoolsRouter from './routes/franchise/schools';
+import franchiseProjectsRouter from './routes/franchise/projects';
+import franchiseVendorsRouter from './routes/franchise/vendors';
+import partnerPortalRouter from './routes/partner/portal';
+import vendorPortalRouter from './routes/partner/vendorPortal';
 import aiRouter from './routes/ai';
 import parentRouter from './routes/parent';
 import parentFeedRouter from './routes/parent/feed';
@@ -351,6 +355,14 @@ app.use('/api/v1/admin/ai-usage', adminAiUsageRouter);
 app.use('/api/v1/franchise', franchiseDashboardRouter);
 app.use('/api/v1/franchise', franchiseCurriculumRouter);
 app.use('/api/v1/franchise/schools', franchiseSchoolsRouter);
+app.use('/api/v1/franchise', franchiseProjectsRouter);
+app.use('/api/v1/franchise', franchiseVendorsRouter);
+
+// Partner portal (franchisee partners)
+app.use('/api/v1/partner', partnerPortalRouter);
+
+// Vendor portal (vendors with document upload)
+app.use('/api/v1/vendor', vendorPortalRouter);
 
 // School franchise privacy status (Req 7.3) â€” accessible to admin + principal
 app.get('/api/v1/schools/:school_id/franchise-privacy-status', jwtVerify, roleGuard('admin', 'principal'), async (req, res) => {
