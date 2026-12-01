@@ -274,7 +274,7 @@ router.post('/projects', async (req: Request, res: Response) => {
   } finally { client.release(); }
 });
 
-// ── GET /projects/:id ─────────────────────────────────────────────────────────
+// ── GET /projects/:id — with full progress, docs, sign-off state ───────────────
 router.get('/projects/:id', async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
@@ -282,7 +282,7 @@ router.get('/projects/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
 
     const proj = await pool.query(
-      `SELECT fp.*, fp2.name AS partner_name, fp2.email AS partner_email, fp2.company_name, fp2.mobile AS partner_mobile,
+      `SELECT fp.*, fp2.name AS partner_name, fp2.email AS partner_email, fp2.official_email, fp2.company_name, fp2.mobile AS partner_mobile,
               s.name AS linked_school_name
        FROM franchise_projects fp
        LEFT JOIN franchise_partners fp2 ON fp2.id = fp.franchise_partner_id
@@ -297,8 +297,136 @@ router.get('/projects/:id', async (req: Request, res: Response) => {
       [id]
     );
 
-    return res.json({ ...proj.rows[0], checklist: items.rows });
+    const docs = await pool.query(
+      `SELECT d.*, fci.title AS checklist_item_title
+       FROM franchise_project_documents d
+       LEFT JOIN franchise_checklist_items fci ON fci.id = d.checklist_item_id
+       WHERE d.project_id = $1 AND d.deleted_at IS NULL
+       ORDER BY d.created_at DESC`,
+      [id]
+    );
+
+    return res.json({ ...proj.rows[0], checklist: items.rows, documents: docs.rows });
   } catch (err) { console.error('[franchise/projects/:id GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /projects/:id/checklist/:itemId/approve — franchisor approval ────────
+router.post('/projects/:id/checklist/:itemId/approve', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+    const { id, itemId } = req.params;
+
+    const proj = await pool.query(
+      `SELECT id FROM franchise_projects WHERE id=$1 AND franchise_id=$2 AND deleted_at IS NULL`,
+      [id, franchiseId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+
+    const item = await pool.query(
+      `SELECT id, title, signoff_required, digitally_signed_at, physical_doc_required, physical_doc_received_at, input_required, input_submitted_at
+       FROM franchise_checklist_items WHERE id=$1 AND project_id=$2`,
+      [itemId, id]
+    );
+    if (item.rows.length === 0) return res.status(404).json({ error: 'Checklist item not found' });
+    const it = item.rows[0];
+
+    // Approval rules
+    if (it.signoff_required && !it.digitally_signed_at) {
+      return res.status(400).json({ error: 'Partner digital sign-off is required before approval' });
+    }
+    if (it.physical_doc_required && !it.physical_doc_received_at) {
+      return res.status(400).json({ error: 'Mark the physical signed document as received before final approval' });
+    }
+    if (it.input_required && !it.input_submitted_at) {
+      return res.status(400).json({ error: 'Partner has not submitted the required input yet' });
+    }
+
+    const result = await pool.query(
+      `UPDATE franchise_checklist_items
+       SET franchisor_approved_at = now(),
+           franchisor_approved_by = $1,
+           status = 'completed',
+           completed_at = now(),
+           completed_by_user_id = $1,
+           updated_at = now()
+       WHERE id = $2
+       RETURNING id, status, franchisor_approved_at`,
+      [req.user!.id, itemId]
+    );
+
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_user_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'FRANCHISOR_APPROVED','checklist_item',$3,$4)`,
+      [id, req.user!.id, itemId, JSON.stringify({ title: it.title })]
+    ).catch(() => {});
+
+    return res.json(result.rows[0]);
+  } catch (err) { console.error('[approve POST]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /projects/:id/checklist/:itemId/reject — request changes ──────────────
+router.post('/projects/:id/checklist/:itemId/reject', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+    const { id, itemId } = req.params;
+    const { reason } = req.body;
+    if (!reason?.trim()) return res.status(400).json({ error: 'reason is required' });
+
+    const result = await pool.query(
+      `UPDATE franchise_checklist_items
+       SET status = 'blocked', notes = $1, updated_at = now()
+       WHERE id = $2 AND project_id = $3
+       RETURNING id, status, notes`,
+      [reason.trim(), itemId, id]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
+
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_user_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'CHANGES_REQUESTED','checklist_item',$3,$4)`,
+      [id, req.user!.id, itemId, JSON.stringify({ reason: reason.trim() })]
+    ).catch(() => {});
+
+    return res.json(result.rows[0]);
+  } catch (err) { console.error('[reject POST]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /projects/:id/checklist/:itemId/physical-received ───────────────────
+router.post('/projects/:id/checklist/:itemId/physical-received', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+    const { id, itemId } = req.params;
+
+    const item = await pool.query(
+      `SELECT id, physical_doc_required, digitally_signed_at
+       FROM franchise_checklist_items WHERE id=$1 AND project_id=$2`,
+      [itemId, id]
+    );
+    if (item.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
+    if (!item.rows[0].physical_doc_required) {
+      return res.status(400).json({ error: 'This item does not track physical documents' });
+    }
+    if (!item.rows[0].digitally_signed_at) {
+      return res.status(400).json({ error: 'Digital sign-off must be completed first' });
+    }
+
+    const result = await pool.query(
+      `UPDATE franchise_checklist_items SET physical_doc_received_at = now(), updated_at = now()
+       WHERE id = $1 RETURNING id, physical_doc_received_at`,
+      [itemId]
+    );
+
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_user_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'PHYSICAL_DOC_RECEIVED','checklist_item',$3,'{}')`,
+      [id, req.user!.id, itemId]
+    ).catch(() => {});
+
+    return res.json(result.rows[0]);
+  } catch (err) { console.error('[physical-received POST]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // ── PATCH /projects/:id/checklist/:itemId — update checklist item status ──────
