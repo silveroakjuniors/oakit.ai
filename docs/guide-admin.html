@@ -154,7 +154,8 @@ tr:nth-child(even) td{background:#f9fafb}
       <a href="#settings">20. Settings</a>
       <h3>Reference</h3>
       <a href="#checklist">21. Weekly Checklist</a>
-      <a href="#troubleshoot">22. Troubleshooting</a>
+      <a href="#email">22. Email Notifications</a>
+      <a href="#troubleshoot">23. Troubleshooting</a>
     </div>
   </aside>
 
@@ -639,7 +640,32 @@ tr:nth-child(even) td{background:#f9fafb}
       <tr><td>Start of year</td><td>Update academic calendar dates</td><td>Attendance and coverage calculations depend on this</td></tr>
     </table>
 
-    <h2 id="troubleshoot">22. Troubleshooting</h2>
+    <h2 id="email">22. Email Notifications</h2>
+    <p>Configure the mailbox that sends class updates, absence notices and announcements to parents and teachers. Find it under <strong>System &rarr; Email Notifications</strong> in the sidebar.</p>
+
+    <h3>Setup</h3>
+    <ol>
+      <li>Open <strong>Admin &rarr; Email Notifications</strong>.</li>
+      <li>Enter the <strong>From Address</strong> (e.g. info@yourdomain.in) and the mailbox login and password.</li>
+      <li>Leave the SMTP host as smtp.hostinger.com with SSL on port 465 (default for Hostinger mailboxes).</li>
+      <li>Click <strong>Save Configuration</strong>, then use <strong>Send Test</strong> to send yourself a test email.</li>
+    </ol>
+
+    <h3>What gets sent automatically</h3>
+    <table>
+      <tr><th>Email</th><th>Trigger</th><th>Recipients</th></tr>
+      <tr><td>Absence notice</td><td>Teacher submits attendance</td><td>Parents of absent children (BCC, one email per class)</td></tr>
+      <tr><td>Daily class summary</td><td>Teacher marks completion</td><td>All parents of the class (BCC, one email)</td></tr>
+      <tr><td>Announcement</td><td>Admin posts an announcement</td><td>Teachers and parents (BCC)</td></tr>
+    </table>
+
+    <h3>Daily send budget</h3>
+    <p>The mailbox allows <strong>100 messages per day</strong>. The page shows a live budget bar. Each class email counts as one message regardless of how many parents are BCC'd, so a normal day uses well under the limit. If the bar turns red, today's limit is close — remaining emails pause until the next day.</p>
+
+    <h3>Parent email capture</h3>
+    <p>Parents without a saved email are asked to add both parents' addresses (father and mother) the next time they log in. Teachers see a one-time popup to add their email. All of this feeds the notification system — no manual data entry needed.</p>
+
+    <h2 id="troubleshoot">23. Troubleshooting</h2>
     <table>
       <tr><th>Problem</th><th>Likely cause</th><th>Fix</th></tr>
       <tr><td>Social media post shows "Session has expired"</td><td>Meta access token expired</td><td>Admin &rarr; Social Media &rarr; Platform Setup &rarr; Refresh Token</td></tr>
