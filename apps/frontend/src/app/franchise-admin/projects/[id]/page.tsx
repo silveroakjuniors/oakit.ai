@@ -1,7 +1,7 @@
 ﻿'use client';
 import { useState, useEffect } from 'react';
 import { getToken } from '@/lib/auth';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { API_BASE } from '@/lib/api';
 
@@ -64,8 +64,8 @@ export default function ProjectDetailPage() {
       if (a.ok) setActivity(await a.json());
       const cr = await fetch(`${API_BASE}/api/v1/franchise/creatives?project_id=${id}`, { headers: { Authorization: `Bearer ${token}` } });
       if (cr.ok) {
-        const all = await cr.json();
-        setCreatives(all.filter((c: CreativeRequest) => (project?.id || id)));
+        const all: CreativeRequest[] = await cr.json();
+        setCreatives(all);
       }
     } catch {} finally { setLoading(false); }
   }
@@ -241,7 +241,7 @@ export default function ProjectDetailPage() {
                             </div>
                           )}
                           <select value={item.status} disabled={updating === item.id} onChange={e => updateItem(item.id, { status: e.target.value })}
-                            className='text-[10px] px-2 py-1 rounded-lg font-semibold border-0 outline-none cursor-pointer ' + (STATUS_COLOR[item.status] || 'bg-gray-100')}>
+                            className={`text-[10px] px-2 py-1 rounded-lg font-semibold border-0 outline-none cursor-pointer ${STATUS_COLOR[item.status] || 'bg-gray-100'}`}>
                             {Object.entries(STATUS_LABELS).map(([v,l]) => <option key={v} value={v}>{l}</option>)}
                           </select>
                         </div>
