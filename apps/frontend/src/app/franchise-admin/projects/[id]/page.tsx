@@ -19,11 +19,18 @@ interface Doc {
   category: string; document_kind: string; notes: string; created_at: string;
   checklist_item_title?: string; approved_at?: string;
 }
+interface CreativeRequest {
+  id: string; creative_type: string; custom_type_label?: string; title: string;
+  specifications: Record<string,string>; notes?: string; status: string;
+  partner_name?: string; requested_at: string; delivered_at?: string;
+  delivered_files: { id: string; file_name: string }[];
+}
 interface Project {
   id: string; name: string; city: string; status: string; priority: string;
   partner_name: string; partner_email: string; official_email: string;
   company_name: string; partner_mobile: string; expected_launch_date: string;
-  budget: number; description: string; checklist: ChecklistItem[]; documents: Doc[];
+  budget: number; description: string; checklist: ChecklistItem[];
+  documents: Doc[]; comments: any[]; creatives?: CreativeRequest[];
 }
 
 const STATUS_COLOR: Record<string,string> = { pending:'bg-gray-100 text-gray-500', in_progress:'bg-blue-100 text-blue-700', completed:'bg-green-100 text-green-700', blocked:'bg-red-100 text-red-600', not_applicable:'bg-gray-50 text-gray-300' };
@@ -38,11 +45,13 @@ export default function ProjectDetailPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [catFilter, setCatFilter] = useState('');
-  const [tab, setTab] = useState<'checklist' | 'documents' | 'activity'>('checklist');
+  const [tab, setTab] = useState<'checklist' | 'documents' | 'creatives' | 'activity'>('checklist');
   const [rejecting, setRejecting] = useState<ChecklistItem | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [actionMsg, setActionMsg] = useState('');
   const [activity, setActivity] = useState<any[]>([]);
+  const [creatives, setCreatives] = useState<CreativeRequest[]>([]);
+  const [updatingCreative, setUpdatingCreative] = useState<string | null>(null);
 
   useEffect(() => { load(); }, [id]);
 
@@ -53,6 +62,11 @@ export default function ProjectDetailPage() {
       if (r.ok) setProject(await r.json());
       const a = await fetch(`${API_BASE}/api/v1/franchise/projects/${id}/activity`, { headers: { Authorization: `Bearer ${token}` } });
       if (a.ok) setActivity(await a.json());
+      const cr = await fetch(`${API_BASE}/api/v1/franchise/creatives?project_id=${id}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (cr.ok) {
+        const all = await cr.json();
+        setCreatives(all.filter((c: CreativeRequest) => (project?.id || id)));
+      }
     } catch {} finally { setLoading(false); }
   }
 
@@ -146,11 +160,11 @@ export default function ProjectDetailPage() {
       {actionMsg && <div className='mb-4 text-xs px-4 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-100'>{actionMsg}</div>}
 
       <div className='flex border-b border-gray-100 mb-4'>
-        {(['checklist','documents','activity'] as const).map(t => (
+        {(['checklist','documents','creatives','activity'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={`px-5 py-2.5 text-sm font-semibold capitalize border-b-2 -mb-px transition-colors
               ${tab === t ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-            {t === 'checklist' ? `Checklist (${total})` : t === 'documents' ? `Documents (${project.documents?.length || 0})` : 'Activity'}
+            {t === 'checklist' ? `Checklist (${total})` : t === 'documents' ? `Documents (${project.documents?.length || 0})` : t === 'creatives' ? `Creatives (${creatives.length})` : 'Activity'}
           </button>
         ))}
       </div>
@@ -262,6 +276,76 @@ export default function ProjectDetailPage() {
                     </div>
                   </div>
                   {doc.approved_at && <span className='text-[10px] px-2 py-0.5 rounded-full bg-green-100 text-green-700 font-semibold'>Approved</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'creatives' && (
+        <div className='bg-white border border-gray-100 rounded-2xl overflow-hidden'>
+          {creatives.length === 0 ? (
+            <p className='text-sm text-gray-400 text-center py-10'>No creative requests yet from this partner</p>
+          ) : (
+            <div className='divide-y divide-gray-50'>
+              {creatives.map(cr => (
+                <div key={cr.id} className='px-4 py-4'>
+                  <div className='flex items-start justify-between gap-3 mb-2'>
+                    <div>
+                      <p className='text-sm font-semibold text-gray-800'>{cr.title}</p>
+                      <p className='text-xs text-gray-400'>{cr.creative_type.replace(/_/g,' ')}{cr.custom_type_label ? ` — ${cr.custom_type_label}` : ''}</p>
+                      {Object.keys(cr.specifications || {}).length > 0 && (
+                        <div className='flex flex-wrap gap-1.5 mt-1'>
+                          {Object.entries(cr.specifications).map(([k,v]) => (
+                            <span key={k} className='text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600'>{k}: {v}</span>
+                          ))}
+                        </div>
+                      )}
+                      {cr.notes && <p className='text-xs text-gray-400 mt-1'>{cr.notes}</p>}
+                      <p className='text-[10px] text-gray-400 mt-1'>
+                        Requested {new Date(cr.requested_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})}
+                        {cr.delivered_at && ` · Delivered ${new Date(cr.delivered_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})}`}
+                      </p>
+                    </div>
+                    <div className='flex flex-col items-end gap-1.5 shrink-0'>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold capitalize ${
+                        cr.status === 'delivered' ? 'bg-green-100 text-green-700' :
+                        cr.status === 'requested' ? 'bg-amber-50 text-amber-700' :
+                        'bg-blue-50 text-blue-700'}`}>
+                        {cr.status.replace(/_/g,' ')}
+                      </span>
+                      {cr.status !== 'delivered' && cr.status !== 'closed' && (
+                        <select
+                          disabled={updatingCreative === cr.id}
+                          onChange={async e => {
+                            setUpdatingCreative(cr.id);
+                            await fetch(`${API_BASE}/api/v1/franchise/creatives/${cr.id}`, {
+                              method: 'PATCH',
+                              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ status: e.target.value }),
+                            });
+                            await load();
+                            setUpdatingCreative(null);
+                          }}
+                          className='text-[10px] px-2 py-1 rounded-lg border border-gray-200 cursor-pointer'
+                          defaultValue=''>
+                          <option value='' disabled>Update status</option>
+                          {['acknowledged','in_progress','review','delivered','revision_needed'].map(s => (
+                            <option key={s} value={s}>{s.replace(/_/g,' ')}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                  {cr.delivered_files?.length > 0 && (
+                    <div className='mt-2 pt-2 border-t border-gray-50'>
+                      <p className='text-[10px] font-semibold text-gray-500 uppercase mb-1'>Delivered</p>
+                      {cr.delivered_files.map(f => (
+                        <p key={f.id} className='text-xs text-primary font-medium'>{f.file_name}</p>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

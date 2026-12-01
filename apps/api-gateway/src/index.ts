@@ -67,8 +67,10 @@ import franchiseCurriculumRouter from './routes/franchise/curriculum';
 import franchiseSchoolsRouter from './routes/franchise/schools';
 import franchiseProjectsRouter from './routes/franchise/projects';
 import franchiseVendorsRouter from './routes/franchise/vendors';
+import franchiseCreativesRouter from './routes/franchise/creatives';
 import franchisePublicAuthRouter from './routes/franchise/publicAuth';
 import partnerPortalRouter from './routes/partner/portal';
+import partnerCreativesRouter from './routes/partner/creatives';
 import vendorPortalRouter from './routes/partner/vendorPortal';
 import aiRouter from './routes/ai';
 import parentRouter from './routes/parent';
@@ -362,9 +364,11 @@ app.use('/api/v1/franchise', franchiseCurriculumRouter);
 app.use('/api/v1/franchise/schools', franchiseSchoolsRouter);
 app.use('/api/v1/franchise', franchiseProjectsRouter);
 app.use('/api/v1/franchise', franchiseVendorsRouter);
+app.use('/api/v1/franchise', franchiseCreativesRouter);
 
 // Partner portal (franchisee partners)
 app.use('/api/v1/partner', partnerPortalRouter);
+app.use('/api/v1/partner', partnerCreativesRouter);
 
 // Vendor portal (vendors with document upload)
 app.use('/api/v1/vendor', vendorPortalRouter);
