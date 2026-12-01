@@ -10,7 +10,7 @@ interface Project {
   expected_launch_date: string; total_items: number; completed_items: number;
   created_at: string;
 }
-interface Partner { id: string; name: string; email: string; company_name: string; is_active: boolean; invite_accepted_at: string; }
+interface Partner { id: string; name: string; email: string; official_email?: string; company_name: string; is_active: boolean; invite_accepted_at: string | null; }
 
 const STATUS_COLOR: Record<string,string> = { active:'bg-green-100 text-green-700', draft:'bg-gray-100 text-gray-500', on_hold:'bg-amber-100 text-amber-700', completed:'bg-blue-100 text-blue-700', cancelled:'bg-red-100 text-red-500' };
 const PRI_COLOR: Record<string,string> = { critical:'bg-red-100 text-red-700', high:'bg-orange-100 text-orange-700', medium:'bg-yellow-100 text-yellow-700', low:'bg-gray-100 text-gray-500' };
@@ -22,6 +22,9 @@ export default function ProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
+  const [showPartners, setShowPartners] = useState(false);
+  const [resending, setResending] = useState<string | null>(null);
+  const [resendMsg, setResendMsg] = useState('');
   const [form, setForm] = useState({ name:'', city:'', franchise_partner_id:'', expected_launch_date:'', priority:'high', description:'', budget:'' });
   const [inviteForm, setInviteForm] = useState({ name:'', email:'', official_email:'', mobile:'', company_name:'', city:'' });
   const [saving, setSaving] = useState(false);
@@ -66,6 +69,16 @@ export default function ProjectsPage() {
     finally { setSaving(false); }
   }
 
+  async function resendInvite(partnerId: string) {
+    setResending(partnerId); setResendMsg('');
+    try {
+      const r = await apiPost<{ sent_to: string }>('/api/v1/franchise/partners/' + partnerId + '/resend-invite', {}, token);
+      setResendMsg('Invite re-sent to ' + r.sent_to);
+      await load();
+    } catch (e: any) { setResendMsg(e?.message || 'Failed to resend'); }
+    finally { setResending(null); }
+  }
+
   const pct = (p: Project) => p.total_items > 0 ? Math.round((p.completed_items / p.total_items) * 100) : 0;
 
   return (
@@ -76,6 +89,7 @@ export default function ProjectsPage() {
           <p className="text-sm text-gray-400 mt-0.5">Manage franchise onboarding projects and partner checklists</p>
         </div>
         <div className="flex gap-2">
+          <button onClick={() => { setShowPartners(true); setResendMsg(''); }} className="px-4 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50">Partners</button>
           <button onClick={() => { setShowInvite(true); setError(''); setInviteResult(''); }} className="px-4 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50">+ Invite Partner</button>
           <button onClick={() => { setShowCreate(true); setError(''); }} className="px-4 py-2 rounded-xl bg-primary text-white text-sm font-semibold hover:opacity-90">+ New Project</button>
         </div>
@@ -122,6 +136,59 @@ export default function ProjectsPage() {
         </div>
       )}
 
+      {/* Partners management modal */}
+      {showPartners && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-base font-bold text-gray-900">Franchise Partners</h2>
+                <p className="text-xs text-gray-400 mt-0.5">{partners.length} partner{partners.length !== 1 ? 's' : ''}</p>
+              </div>
+              <button onClick={() => setShowPartners(false)} className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-400 text-lg">&times;</button>
+            </div>
+
+            {resendMsg && <div className="bg-blue-50 border border-blue-100 rounded-lg px-3 py-2 mb-3 text-xs text-blue-700">{resendMsg}</div>}
+
+            {partners.length === 0 ? (
+              <p className="text-sm text-gray-400 text-center py-8">No partners invited yet</p>
+            ) : (
+              <div className="space-y-2">
+                {partners.map(p => (
+                  <div key={p.id} className="border border-gray-100 rounded-xl px-4 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-800">{p.name}</p>
+                        <p className="text-xs text-gray-400 truncate">{p.official_email || p.email}</p>
+                        {p.company_name && <p className="text-[10px] text-gray-400">{p.company_name}</p>}
+                      </div>
+                      <span className={`shrink-0 text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                        p.is_active ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'
+                      }`}>
+                        {p.is_active ? 'Active' : 'Invite Pending'}
+                      </span>
+                    </div>
+                    {!p.is_active && (
+                      <button
+                        onClick={() => resendInvite(p.id)}
+                        disabled={resending === p.id}
+                        className="mt-2 w-full py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 text-xs font-semibold hover:bg-amber-100 disabled:opacity-50"
+                      >
+                        {resending === p.id ? 'Sending...' : 'Resend Invite Email'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button onClick={() => { setShowPartners(false); setShowInvite(true); }} className="mt-4 w-full py-2 rounded-xl bg-primary text-white text-sm font-semibold">
+              + Invite New Partner
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Create project modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -134,7 +201,11 @@ export default function ProjectsPage() {
               <div><label className="text-xs font-medium text-gray-600">Assign Partner</label>
                 <select className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" value={form.franchise_partner_id} onChange={e => setForm(f => ({...f,franchise_partner_id:e.target.value}))}>
                   <option value="">No partner yet</option>
-                  {partners.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name} · {p.company_name || p.email}</option>)}
+                  {partners.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} · {p.company_name || p.email}{!p.is_active ? ' (invite pending)' : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div><label className="text-xs font-medium text-gray-600">Expected Launch Date</label><input type="date" className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" value={form.expected_launch_date} onChange={e => setForm(f => ({...f,expected_launch_date:e.target.value}))}/></div>

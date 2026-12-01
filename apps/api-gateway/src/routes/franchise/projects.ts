@@ -133,6 +133,45 @@ router.post('/partners', async (req: Request, res: Response) => {
 
 
 
+// ── GET /partners/:id — used by resend + detail ──────────────────────────────
+// ── POST /partners/:id/resend-invite — regenerate token and email again ─────
+router.post('/partners/:id/resend-invite', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const row = await pool.query(
+      `SELECT id, name, email, official_email, invite_accepted_at
+       FROM franchise_partners WHERE id = $1 AND franchise_id = $2`,
+      [req.params.id, franchiseId]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Partner not found' });
+    if (row.rows[0].invite_accepted_at) {
+      return res.status(400).json({ error: 'This partner has already activated their account' });
+    }
+
+    const partner = row.rows[0];
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+    const inviteUrl = `${FRONTEND_URL}/partner/accept-invite?token=${inviteToken}`;
+
+    await pool.query(
+      `UPDATE franchise_partners SET invite_token=$1, invite_sent_at=now() WHERE id=$2`,
+      [inviteToken, partner.id]
+    );
+
+    const { sendPartnerInvite } = await import('../../lib/mailer');
+    sendPartnerInvite({
+      toEmail: partner.official_email || partner.email,
+      partnerName: partner.name,
+      inviteUrl,
+      officialEmail: partner.official_email || partner.email,
+    }).catch(() => {});
+
+    return res.json({ success: true, invite_url: inviteUrl, sent_to: partner.official_email || partner.email });
+  } catch (err) { console.error('[resend-invite]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
 // ── GET /projects ──────────────────────────────────────────────────────────────
 router.get('/projects', async (req: Request, res: Response) => {
   try {
