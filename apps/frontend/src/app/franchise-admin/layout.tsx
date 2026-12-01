@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { getToken, getRole, clearToken } from '@/lib/auth';
-import { LayoutDashboard, FolderKanban, Users, ChevronRight, LogOut, Building2 } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, Users, ChevronRight, LogOut } from 'lucide-react';
+import OakitLogo from '@/components/OakitLogo';
 
 const NAV = [
   { label: 'Dashboard',  href: '/franchise-admin',          icon: LayoutDashboard },
@@ -44,14 +45,9 @@ export default function FranchiseAdminLayout({ children }: { children: React.Rea
         style={{ width: 220, background: '#1B4332', minHeight: '100vh' }}
       >
         {/* Logo area */}
-        <div className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
-          <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: '#E8960C' }}>
-            <Building2 size={16} className="text-white" />
-          </div>
-          <div>
-            <p className="text-white font-black text-sm leading-tight">Silver Oak Juniors</p>
-            <p className="text-white/40 text-[10px] font-medium">Franchisor Portal</p>
-          </div>
+        <div className="px-5 py-5 border-b border-white/10">
+          <OakitLogo size='xs' variant='light' showTagline />
+          <p className="text-white/40 text-[10px] font-medium mt-1">Franchisor Portal</p>
         </div>
 
         {/* Nav */}
@@ -111,7 +107,7 @@ export default function FranchiseAdminLayout({ children }: { children: React.Rea
               <span className="block w-5 h-0.5 bg-gray-700" />
             </div>
           </button>
-          <p className="text-sm font-bold text-gray-900">Silver Oak Juniors</p>
+          <OakitLogo size='xs' variant='dark' />
         </header>
 
         {/* Page content */}

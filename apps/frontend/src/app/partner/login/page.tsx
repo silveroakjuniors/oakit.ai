@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { API_BASE } from '@/lib/api';
+import OakitLogo from '@/components/OakitLogo';
 
 export default function PartnerLoginPage() {
   const router = useRouter();
@@ -30,7 +31,7 @@ export default function PartnerLoginPage() {
     <div className='min-h-screen bg-gray-50 flex items-center justify-center p-4'>
       <div className='bg-white rounded-2xl shadow-lg w-full max-w-sm p-8'>
         <div className='text-center mb-6'>
-          <div className='w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-3'><span className='text-2xl'>&#x1F3EB;</span></div>
+          <div className='flex justify-center mb-3'><OakitLogo size='md' variant='dark' /></div>
           <h1 className='text-xl font-bold text-gray-900'>Partner Portal</h1>
           <p className='text-xs text-gray-400 mt-1'>Silver Oak Juniors Franchise</p>
         </div>

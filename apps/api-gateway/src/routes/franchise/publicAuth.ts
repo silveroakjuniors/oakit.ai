@@ -70,8 +70,8 @@ router.post('/partners/accept-invite', async (req: Request, res: Response) => {
         for (const t of templates.rows) {
           await client.query(
             `INSERT INTO franchise_checklist_items
-               (project_id, template_item_id, category, title, description, owner, is_required, sort_order)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+               (project_id, template_item_id, category, title, description, owner, is_required, sort_order, assigned_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())`,
             [projectId, t.id, t.category, t.title, t.description, t.owner, t.is_required, t.sort_order]
           );
         }

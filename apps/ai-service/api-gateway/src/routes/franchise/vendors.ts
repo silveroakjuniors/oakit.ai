@@ -141,4 +141,73 @@ router.patch('/vendors/:id', async (req: Request, res: Response) => {
   }
 });
 
+// ── DELETE /vendors/:id ───────────────────────────────────────────────────────
+router.delete('/vendors/:id', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const vendor = await pool.query(
+      `SELECT id FROM franchise_vendors WHERE id=$1 AND franchise_id=$2`,
+      [req.params.id, franchiseId]
+    );
+    if (vendor.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+
+    const projects = await pool.query(
+      `SELECT name FROM franchise_projects WHERE franchise_vendor_id=$1 AND deleted_at IS NULL`,
+      [req.params.id]
+    );
+    if (projects.rows.length > 0) {
+      const names = projects.rows.map((r: any) => r.name).join(', ');
+      return res.status(409).json({ error: `Vendor is assigned to project(s): ${names}. Remove the assignment first.` });
+    }
+
+    await pool.query(`DELETE FROM franchise_vendors WHERE id=$1`, [req.params.id]);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[vendors DELETE]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /vendors/:id/resend-invite ───────────────────────────────────────────
+router.post('/vendors/:id/resend-invite', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const row = await pool.query(
+      `SELECT id, name, email, company_name, category, invite_accepted_at
+       FROM franchise_vendors WHERE id=$1 AND franchise_id=$2`,
+      [req.params.id, franchiseId]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+    if (row.rows[0].invite_accepted_at) {
+      return res.status(400).json({ error: 'This vendor has already activated their account' });
+    }
+
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+    const inviteUrl = `${FRONTEND_URL}/vendor/accept-invite?token=${inviteToken}`;
+
+    await pool.query(
+      `UPDATE franchise_vendors SET invite_token=$1, invite_sent_at=now() WHERE id=$2`,
+      [inviteToken, req.params.id]
+    );
+
+    sendVendorInvite({
+      toEmail: row.rows[0].email,
+      vendorName: row.rows[0].name,
+      companyName: row.rows[0].company_name,
+      inviteUrl,
+      vendorCategory: row.rows[0].category,
+    }).catch(() => {});
+
+    return res.json({ success: true, invite_url: inviteUrl, sent_to: row.rows[0].email });
+  } catch (err) {
+    console.error('[vendors resend-invite]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;

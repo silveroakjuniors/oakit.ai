@@ -76,6 +76,11 @@ async function ensureFolder(drive: FranchiseDrive, name: string, parentId: strin
   return created.data.id;
 }
 
+// ── Ensure a subfolder exists under a given parent (exported) ─────────────────
+export async function ensureSubfolder(drive: FranchiseDrive, parentId: string, name: string): Promise<string> {
+  return ensureFolder(drive, name, parentId);
+}
+
 // ── Get (or create) the project document folder ────────────────────────────────
 // Structure: <franchise root>/<project name>/<subfolder>
 export async function ensureProjectDocFolder(

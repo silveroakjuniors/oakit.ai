@@ -234,9 +234,9 @@ router.post('/projects', async (req: Request, res: Response) => {
 
     if (templates.rows.length > 0) {
       const vals = templates.rows.map((t: any, i: number) =>
-        `($1, '${t.id}', '${t.category.replace(/'/g,"''")}', '${t.title.replace(/'/g,"''")}', ${t.description ? `'${t.description.replace(/'/g,"''")}'` : 'NULL'}, '${t.owner}', ${t.is_required}, ${i})`
+        `($1, '${t.id}', '${t.category.replace(/'/g,"''")}', '${t.title.replace(/'/g,"''")}', ${t.description ? `'${t.description.replace(/'/g,"''")}'` : 'NULL'}, '${t.owner}', ${t.is_required}, ${i}, now())`
       ).join(',');
-      await client.query(`INSERT INTO franchise_checklist_items (project_id,template_item_id,category,title,description,owner,is_required,sort_order) VALUES ${vals}`, [projectId]);
+      await client.query(`INSERT INTO franchise_checklist_items (project_id,template_item_id,category,title,description,owner,is_required,sort_order,assigned_at) VALUES ${vals}`, [projectId]);
     }
 
     // Activity log
@@ -306,7 +306,17 @@ router.get('/projects/:id', async (req: Request, res: Response) => {
       [id]
     );
 
-    return res.json({ ...proj.rows[0], checklist: items.rows, documents: docs.rows });
+    const comments = await pool.query(
+      `SELECT c.*, u.name AS user_name, fp2.name AS partner_name
+       FROM franchise_project_comments c
+       LEFT JOIN users u ON u.id = c.author_user_id
+       LEFT JOIN franchise_partners fp2 ON fp2.id = c.author_partner_id
+       WHERE c.project_id = $1 AND c.deleted_at IS NULL
+       ORDER BY c.created_at ASC`,
+      [id]
+    );
+
+    return res.json({ ...proj.rows[0], checklist: items.rows, documents: docs.rows, comments: comments.rows });
   } catch (err) { console.error('[franchise/projects/:id GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -447,6 +457,7 @@ router.patch('/projects/:id/checklist/:itemId', async (req: Request, res: Respon
 
     if (status !== undefined) {
       updates.push(`status = $${idx++}`); values.push(status);
+      if (status === 'in_progress') updates.push(`started_at = COALESCE(started_at, now())`);
       if (status === 'completed') { updates.push(`completed_at = now()`); updates.push(`completed_by_user_id = $${idx++}`); values.push(req.user!.id); }
     }
     if (notes !== undefined) { updates.push(`notes = $${idx++}`); values.push(notes); }
@@ -468,6 +479,32 @@ router.patch('/projects/:id/checklist/:itemId', async (req: Request, res: Respon
 
     return res.json(result.rows[0]);
   } catch (err) { console.error('[checklist PATCH]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /projects/:id/checklist/:itemId/comment — franchisor comment ───────
+router.post('/projects/:id/checklist/:itemId/comment', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+    const { id, itemId } = req.params;
+    const { body, is_internal } = req.body;
+    if (!body?.trim()) return res.status(400).json({ error: 'comment body is required' });
+
+    const proj = await pool.query(
+      `SELECT id FROM franchise_projects WHERE id=$1 AND franchise_id=$2 AND deleted_at IS NULL`,
+      [id, franchiseId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+
+    const result = await pool.query(
+      `INSERT INTO franchise_project_comments
+         (project_id, checklist_item_id, author_user_id, body, is_internal)
+       VALUES ($1,$2,$3,$4,$5) RETURNING id, body, is_internal, created_at`,
+      [id, itemId, req.user!.id, body.trim(), is_internal === true]
+    );
+
+    return res.status(201).json(result.rows[0]);
+  } catch (err) { console.error('[comment POST]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // ── GET /projects/:id/activity ────────────────────────────────────────────────

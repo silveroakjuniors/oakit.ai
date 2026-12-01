@@ -2,6 +2,7 @@
 import { useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { API_BASE } from '@/lib/api';
+import OakitLogo from '@/components/OakitLogo';
 
 function AcceptInviteInner() {
   const sp = useSearchParams();
@@ -44,12 +45,7 @@ function AcceptInviteInner() {
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-lg w-full max-w-sm p-8">
         <div className="text-center mb-6">
-          <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-3"
-            style={{ background: '#FFF7ED', border: '1px solid #FED7AA' }}>
-            <svg className="w-7 h-7" style={{ color: '#E8960C' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5"/>
-            </svg>
-          </div>
+          <div className="flex justify-center mb-3"><OakitLogo size='md' variant='dark' /></div>
           <h1 className="text-xl font-bold text-gray-900">Activate Vendor Account</h1>
           <p className="text-xs text-gray-400 mt-1">Silver Oak Juniors — Vendor Portal</p>
         </div>

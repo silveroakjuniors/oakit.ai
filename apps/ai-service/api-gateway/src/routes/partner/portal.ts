@@ -15,7 +15,7 @@ import { jwtVerify } from '../../middleware/auth';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { getFranchiseDrive, ensureProjectDocFolder, uploadToFranchiseDrive } from '../../lib/franchiseDrive';
+import { getFranchiseDrive, ensureProjectDocFolder, ensureSubfolder, uploadToFranchiseDrive } from '../../lib/franchiseDrive';
 import { sendDocumentSubmitted } from '../../lib/mailer';
 
 const router = Router();
@@ -54,11 +54,11 @@ router.get('/project', async (req: Request, res: Response) => {
 
     const items = await pool.query(
       `SELECT id, category, title, description, owner, is_required, status,
-              assigned_to_partner, due_date,
+              assigned_to_partner, due_date, assigned_at, started_at,
               input_required, input_label, input_value, input_submitted_at,
               signoff_required, digitally_signed_at,
               physical_doc_required, physical_doc_received_at,
-              franchisor_approved_at
+              franchisor_approved_at, franchise_comment, franchise_commented_at
        FROM franchise_checklist_items
        WHERE project_id = $1
          AND (assigned_to_partner = true OR owner IN ('franchisee','both'))
@@ -66,7 +66,19 @@ router.get('/project', async (req: Request, res: Response) => {
       [project.id]
     );
 
-    return res.json({ ...project, checklist: items.rows });
+    // Comments visible to the partner (internal franchisor notes excluded)
+    const comments = await pool.query(
+      `SELECT c.id, c.checklist_item_id, c.body, c.created_at,
+              u.name AS user_name, fp2.name AS partner_name
+       FROM franchise_project_comments c
+       LEFT JOIN users u ON u.id = c.author_user_id
+       LEFT JOIN franchise_partners fp2 ON fp2.id = c.author_partner_id
+       WHERE c.project_id = $1 AND c.is_internal = false AND c.deleted_at IS NULL
+       ORDER BY c.created_at ASC`,
+      [project.id]
+    );
+
+    return res.json({ ...project, checklist: items.rows, comments: comments.rows });
   } catch (err) { console.error('[partner/project GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -101,11 +113,12 @@ router.patch('/checklist/:itemId', async (req: Request, res: Response) => {
     const result = await pool.query(
       `UPDATE franchise_checklist_items
        SET status = $1,
+           started_at = CASE WHEN $1 = 'in_progress' THEN COALESCE(started_at, now()) ELSE started_at END,
            completed_at = CASE WHEN $1 = 'completed' THEN now() ELSE completed_at END,
            completed_by_partner_id = CASE WHEN $1 = 'completed' THEN $2 ELSE completed_by_partner_id END,
            notes = COALESCE($3, notes),
            updated_at = now()
-       WHERE id = $4 RETURNING id, status, notes`,
+       WHERE id = $4 RETURNING id, status, notes, started_at`,
       [status, partnerId, notes || null, itemId]
     );
 
@@ -116,6 +129,38 @@ router.patch('/checklist/:itemId', async (req: Request, res: Response) => {
     ).catch(() => {});
 
     return res.json(result.rows[0]);
+  } catch (err) { console.error('[partner/checklist PATCH]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /checklist/:itemId/comment — partner comment ─────────────────────────
+router.post('/checklist/:itemId/comment', async (req: Request, res: Response) => {
+  try {
+    const partnerId = getPartnerId(req);
+    const { body } = req.body;
+    if (!body?.trim()) return res.status(400).json({ error: 'comment body is required' });
+
+    const check = await pool.query(
+      `SELECT fci.project_id FROM franchise_checklist_items fci
+       JOIN franchise_projects fp ON fp.id = fci.project_id
+       WHERE fci.id = $1 AND fp.franchise_partner_id = $2 AND fp.deleted_at IS NULL`,
+      [req.params.itemId, partnerId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
+
+    const result = await pool.query(
+      `INSERT INTO franchise_project_comments
+         (project_id, checklist_item_id, author_partner_id, body, is_internal)
+       VALUES ($1,$2,$3,$4,false) RETURNING id, body, created_at`,
+      [check.rows[0].project_id, req.params.itemId, partnerId, body.trim()]
+    );
+
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_partner_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'COMMENT_ADDED','checklist_item',$3,'{}')`,
+      [check.rows[0].project_id, partnerId, req.params.itemId]
+    ).catch(() => {});
+
+    return res.status(201).json(result.rows[0]);
   } catch (err) { console.error('[partner/checklist PATCH]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -296,11 +341,27 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
     // Try Google Drive (franchisor's configured Drive)
     const drive = await getFranchiseDrive(proj.franchise_id);
     if (drive) {
-      const subfolder = kind === 'creative' ? 'Creatives' : (kind === 'physical_signed' ? 'Signed Documents' : 'Documents');
-      const folderId = await ensureProjectDocFolder(drive, proj.name, subfolder);
-      if (folderId) {
-        const buffer = fs.readFileSync(file.path);
-        const up = await uploadToFranchiseDrive(drive, folderId, file.originalname, file.mimetype, buffer);
+      // Folder naming: SilverOakFranchise_<official-email prefix>
+      const pRow = await pool.query(
+        `SELECT official_email, email FROM franchise_partners WHERE id = $1`, [partnerId]);
+      const slug = (pRow.rows[0]?.official_email || pRow.rows[0]?.email || proj.name || 'project')
+        .replace(/@.*$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const folderName = `SilverOakFranchise_${slug}`;
+
+      // Use the project's stored folder; else create it by naming convention
+      let projectFolderId = proj.drive_folder_id;
+      if (!projectFolderId) {
+        projectFolderId = await ensureProjectDocFolder(drive, folderName, undefined);
+        if (projectFolderId) {
+          await pool.query(`UPDATE franchise_projects SET drive_folder_id=$1 WHERE id=$2`, [projectFolderId, proj.id]);
+        }
+      }
+
+      if (projectFolderId) {
+        const subfolderName = kind === 'creative' ? 'Creatives'
+          : (kind === 'physical_signed' ? 'Signed Documents' : 'Documents');
+        const subfolderId = await ensureSubfolder(drive, projectFolderId, subfolderName);
+        const up = await uploadToFranchiseDrive(drive, subfolderId, file.originalname, file.mimetype, fs.readFileSync(file.path));
         if (up) { driveFileId = up.driveFileId; webViewLink = up.webViewLink; }
       }
     }
