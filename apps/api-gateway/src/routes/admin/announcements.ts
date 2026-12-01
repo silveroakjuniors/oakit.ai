@@ -22,6 +22,60 @@ router.post('/', async (req: Request, res: Response) => {
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
       [school_id, user_id, title.trim(), body.trim(), target_audience, target_class_id || null, expires_at || null]
     );
+    // ── Fire-and-forget: batch announcement email (teachers + parents) ────────
+    setImmediate(async () => {
+      try {
+        const { sendAnnouncementBatch } = await import('../../lib/schoolMailer');
+        const author = await pool.query(`SELECT name FROM users WHERE id = $1`, [user_id]);
+
+        const recipients: { email: string; id: string; type: 'parent' | 'teacher' }[] = [];
+
+        // Teachers (for all/teachers announcements)
+        if (target_audience === 'all' || target_audience === 'teachers') {
+          const teachers = await pool.query(
+            `SELECT u.id, u.email FROM users u
+             WHERE u.school_id = $1 AND u.is_active = true
+               AND u.email IS NOT NULL AND u.email_notifications_enabled = true
+               AND u.role_id IN (SELECT id FROM roles WHERE school_id = $1 AND name IN ('teacher','class teacher','supporting teacher','principal'))`,
+            [school_id]
+          );
+          for (const t of teachers.rows) {
+            recipients.push({ email: t.email, id: t.id, type: 'teacher' });
+          }
+        }
+
+        // Parents (all/parents, or specific class)
+        if (target_audience === 'all' || target_audience === 'parents' || target_audience === 'class') {
+          const parents = await pool.query(
+            `SELECT DISTINCT pu.id, pu.email
+             FROM parent_users pu
+             JOIN parent_student_links psl ON psl.parent_id = pu.id
+             JOIN students st ON st.id = psl.student_id
+             WHERE pu.school_id = $1 AND pu.is_active = true
+               AND pu.email IS NOT NULL AND pu.email_notifications_enabled = true
+               ${target_audience === 'class' && target_class_id ? 'AND st.class_id = $2::uuid' : ''}`,
+            target_audience === 'class' && target_class_id ? [school_id, target_class_id] : [school_id]
+          );
+          for (const p of parents.rows) {
+            recipients.push({ email: p.email, id: p.id, type: 'parent' });
+          }
+        }
+
+        // Dedupe by email
+        const seen = new Set<string>();
+        const unique = recipients.filter(r => !seen.has(r.email) && seen.add(r.email));
+
+        if (unique.length > 0) {
+          await sendAnnouncementBatch({
+            schoolId: school_id, title: title.trim(), body: body.trim(),
+            postedBy: author.rows[0]?.name || 'School', recipients: unique,
+          });
+        }
+      } catch (err) {
+        console.error('[announcement email]', err);
+      }
+    });
+
     return res.status(201).json(result.rows[0]);
   } catch (err) {
     console.error(err);

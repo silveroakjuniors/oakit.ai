@@ -387,8 +387,17 @@ export default function ParentPage() {
  const [kidsResult, notifsResult, profileResult] = await Promise.allSettled([
  apiGet<Child[]>('/api/v1/parent/children', token),
  apiGet<Notification[]>('/api/v1/parent/notifications', token),
- apiGet<{ name: string; mobile: string }>('/api/v1/parent/profile', token),
+ apiGet<{ name: string; mobile: string; email?: string }>('/api/v1/parent/profile', token),
  ]);
+
+ // Email gate — redirect if no email set (once per session, not on every load)
+ if (profileResult.status === 'fulfilled') {
+   const p = profileResult.value as any;
+   if (!p.email && !sessionStorage.getItem('email_gate_skipped')) {
+     router.push('/parent/update-email');
+     return;
+   }
+ }
 
  // Handle force_password_reset  redirect to change-password
  if (kidsResult.status === 'rejected') {

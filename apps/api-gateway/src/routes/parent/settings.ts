@@ -44,4 +44,25 @@ router.put('/', async (req: Request, res: Response) => {
   }
 });
 
+// PATCH /email — save parent email address
+router.patch('/email', async (req: Request, res: Response) => {
+  try {
+    const { user_id, school_id } = req.user!;
+    const { email } = req.body;
+    if (!email?.trim()) return res.status(400).json({ error: 'email is required' });
+    const val = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+      return res.status(400).json({ error: 'Invalid email address' });
+    }
+    await pool.query(
+      `UPDATE parent_users SET email = $1, email_notifications_enabled = true WHERE id = $2 AND school_id = $3`,
+      [val, user_id, school_id]
+    );
+    return res.json({ success: true, email: val });
+  } catch (err) {
+    console.error('[parent/settings/email]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;

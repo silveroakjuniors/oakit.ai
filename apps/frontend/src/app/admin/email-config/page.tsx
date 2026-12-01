@@ -1,0 +1,234 @@
+'use client';
+import { useState, useEffect } from 'react';
+import { API_BASE, apiGet, apiPut, apiPost } from '@/lib/api';
+import { getToken } from '@/lib/auth';
+import { Mail, CheckCircle2, AlertCircle, Send, BarChart2, Info } from 'lucide-react';
+
+interface EmailConfig {
+  email_notifications_enabled: boolean;
+  notification_email: string | null;
+  notification_smtp_host: string | null;
+  notification_smtp_port: number | null;
+  notification_smtp_secure: boolean;
+  notification_smtp_user: string | null;
+  has_password: boolean;
+}
+interface BudgetStats { used_today: number; daily_limit: number; remaining: number; }
+
+export default function EmailConfigPage() {
+  const token = getToken() || '';
+  const [config, setConfig] = useState<EmailConfig | null>(null);
+  const [form, setForm] = useState({
+    email_notifications_enabled: true,
+    notification_email: '',
+    smtp_host: 'smtp.hostinger.com',
+    smtp_port: 465,
+    smtp_secure: true,
+    smtp_user: '',
+    smtp_pass: '',
+  });
+  const [stats, setStats] = useState<BudgetStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testTo, setTestTo] = useState('');
+  const [msg, setMsg] = useState('');
+  const [msgType, setMsgType] = useState<'ok' | 'err'>('ok');
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [cfg, st] = await Promise.all([
+          apiGet<EmailConfig>('/api/v1/admin/email-config', token),
+          apiGet<BudgetStats>('/api/v1/admin/email-config/stats', token),
+        ]);
+        setConfig(cfg);
+        setStats(st);
+        setForm(f => ({
+          ...f,
+          email_notifications_enabled: cfg.email_notifications_enabled ?? true,
+          notification_email: cfg.notification_email || '',
+          smtp_host: cfg.notification_smtp_host || 'smtp.hostinger.com',
+          smtp_port: cfg.notification_smtp_port || 465,
+          smtp_secure: cfg.notification_smtp_secure ?? true,
+          smtp_user: cfg.notification_smtp_user || '',
+        }));
+      } catch {}
+      finally { setLoading(false); }
+    })();
+  }, []);
+
+  async function save() {
+    setSaving(true); setMsg('');
+    try {
+      await apiPut('/api/v1/admin/email-config', {
+        email_notifications_enabled: form.email_notifications_enabled,
+        notification_email: form.notification_email.trim() || undefined,
+        smtp_host: form.smtp_host.trim() || undefined,
+        smtp_port: form.smtp_port || undefined,
+        smtp_secure: form.smtp_secure,
+        smtp_user: form.smtp_user.trim() || undefined,
+        smtp_pass: form.smtp_pass || undefined,
+      }, token);
+      setMsg('Email configuration saved');
+      setMsgType('ok');
+      setForm(f => ({ ...f, smtp_pass: '' }));
+      const cfg = await apiGet<EmailConfig>('/api/v1/admin/email-config', token);
+      setConfig(cfg);
+    } catch (e: any) { setMsg(e?.message || 'Failed to save'); setMsgType('err'); }
+    finally { setSaving(false); }
+  }
+
+  async function sendTest() {
+    if (!testTo.trim()) { setMsg('Enter a destination email address'); setMsgType('err'); return; }
+    setTesting(true); setMsg('');
+    try {
+      const r = await apiPost<{ message: string }>('/api/v1/admin/email-config/test', { to: testTo.trim() }, token);
+      setMsg(r.message || 'Test email sent'); setMsgType('ok');
+    } catch (e: any) { setMsg(e?.message || 'Test failed'); setMsgType('err'); }
+    finally { setTesting(false); }
+  }
+
+  if (loading) return (
+    <div className='flex justify-center py-16'>
+      <div className='w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin'/>
+    </div>
+  );
+
+  const budgetPct = stats ? Math.round((stats.used_today / stats.daily_limit) * 100) : 0;
+
+  return (
+    <div className='p-6 max-w-2xl'>
+      <div className='mb-6'>
+        <div className='flex items-center gap-3 mb-1'>
+          <Mail size={20} className='text-primary'/>
+          <h1 className='text-xl font-bold text-gray-900'>Email Notifications</h1>
+        </div>
+        <p className='text-sm text-gray-400 ml-9'>
+          Configure the mailbox used to send class updates, absence notices and announcements to parents and teachers.
+        </p>
+      </div>
+
+      {/* Daily budget */}
+      {stats && (
+        <div className='bg-white border border-gray-100 rounded-2xl p-5 mb-5'>
+          <div className='flex items-center gap-2 mb-3'>
+            <BarChart2 size={15} className='text-primary'/>
+            <p className='text-sm font-semibold text-gray-700'>Today's Send Budget</p>
+          </div>
+          <div className='flex items-center justify-between text-xs text-gray-500 mb-2'>
+            <span>{stats.used_today} used</span>
+            <span className='font-semibold text-gray-700'>{stats.remaining} remaining of {stats.daily_limit}</span>
+          </div>
+          <div className='h-2 bg-gray-100 rounded-full overflow-hidden'>
+            <div className={`h-full rounded-full transition-all ${budgetPct > 80 ? 'bg-red-500' : budgetPct > 60 ? 'bg-amber-500' : 'bg-primary'}`}
+              style={{ width: `${budgetPct}%` }}/>
+          </div>
+          <p className='text-[10px] text-gray-400 mt-1.5'>
+            Hostinger allows 100 messages/day. Each class gets one batched email (all parents BCC'd).
+          </p>
+        </div>
+      )}
+
+      {msg && (
+        <div className={`flex items-center gap-2 px-4 py-3 rounded-xl mb-4 text-sm ${msgType === 'ok' ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-red-50 text-red-600 border border-red-100'}`}>
+          {msgType === 'ok' ? <CheckCircle2 size={15}/> : <AlertCircle size={15}/>}
+          {msg}
+        </div>
+      )}
+
+      {/* Config form */}
+      <div className='bg-white border border-gray-100 rounded-2xl p-6 space-y-4'>
+        <div className='flex items-center justify-between'>
+          <div>
+            <p className='text-sm font-semibold text-gray-800'>Email Notifications</p>
+            <p className='text-xs text-gray-400 mt-0.5'>Send absence and class-summary emails to parents</p>
+          </div>
+          <button
+            onClick={() => setForm(f => ({ ...f, email_notifications_enabled: !f.email_notifications_enabled }))}
+            className={`w-11 h-6 rounded-full transition-colors relative ${form.email_notifications_enabled ? 'bg-primary' : 'bg-gray-200'}`}>
+            <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${form.email_notifications_enabled ? 'left-5' : 'left-0.5'}`}/>
+          </button>
+        </div>
+
+        <hr className='border-gray-100'/>
+
+        <div>
+          <label className='text-xs font-medium text-gray-600 block mb-1'>From Address (displayed to recipients)</label>
+          <input value={form.notification_email} onChange={e => setForm(f => ({...f, notification_email: e.target.value}))}
+            className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm' placeholder='info@silveroakjuniors.in'/>
+        </div>
+
+        <div className='grid grid-cols-2 gap-3'>
+          <div>
+            <label className='text-xs font-medium text-gray-600 block mb-1'>SMTP Host</label>
+            <input value={form.smtp_host} onChange={e => setForm(f => ({...f, smtp_host: e.target.value}))}
+              className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm' placeholder='smtp.hostinger.com'/>
+          </div>
+          <div>
+            <label className='text-xs font-medium text-gray-600 block mb-1'>Port</label>
+            <input type='number' value={form.smtp_port} onChange={e => setForm(f => ({...f, smtp_port: parseInt(e.target.value)}))}
+              className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm'/>
+          </div>
+        </div>
+
+        <div className='flex items-center gap-3'>
+          <input type='checkbox' id='smtp_secure' checked={form.smtp_secure}
+            onChange={e => setForm(f => ({...f, smtp_secure: e.target.checked}))} className='w-4 h-4 accent-primary'/>
+          <label htmlFor='smtp_secure' className='text-xs text-gray-600'>Use SSL (port 465) — uncheck for TLS/STARTTLS (port 587)</label>
+        </div>
+
+        <div>
+          <label className='text-xs font-medium text-gray-600 block mb-1'>Mailbox Login (SMTP username)</label>
+          <input value={form.smtp_user} onChange={e => setForm(f => ({...f, smtp_user: e.target.value}))}
+            className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm' placeholder='info@silveroakjuniors.in'/>
+        </div>
+
+        <div>
+          <label className='text-xs font-medium text-gray-600 block mb-1'>
+            Mailbox Password {config?.has_password && <span className='text-green-600 font-normal ml-1'>(saved — leave blank to keep)</span>}
+          </label>
+          <input type='password' value={form.smtp_pass} onChange={e => setForm(f => ({...f, smtp_pass: e.target.value}))}
+            className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm' placeholder={config?.has_password ? '••••••••' : 'Enter password'}/>
+        </div>
+
+        <div className='flex items-start gap-2 bg-blue-50 border border-blue-100 rounded-xl px-3 py-2.5'>
+          <Info size={13} className='text-blue-500 mt-0.5 shrink-0'/>
+          <p className='text-[11px] text-blue-700'>
+            Emails are sent as one message per class with all parents hidden in BCC.
+            Absence notices include what the class covered and home-help tips.
+            Class summaries are sent when a teacher marks completion.
+          </p>
+        </div>
+
+        <button onClick={save} disabled={saving}
+          className='w-full py-2.5 rounded-xl bg-primary text-white text-sm font-semibold disabled:opacity-50'>
+          {saving ? 'Saving...' : 'Save Configuration'}
+        </button>
+      </div>
+
+      {/* Test send */}
+      {config?.has_password && (
+        <div className='bg-white border border-gray-100 rounded-2xl p-6 mt-4'>
+          <div className='flex items-center gap-2 mb-4'>
+            <Send size={15} className='text-primary'/>
+            <p className='text-sm font-semibold text-gray-700'>Send a Test Email</p>
+          </div>
+          <p className='text-xs text-gray-400 mb-3'>
+            Sends one test email to verify your configuration works before it goes to parents.
+          </p>
+          <div className='flex gap-2'>
+            <input value={testTo} onChange={e => setTestTo(e.target.value)}
+              className='flex-1 px-3 py-2 rounded-lg border border-gray-200 text-sm'
+              placeholder='your-email@example.com'
+              onKeyDown={e => e.key === 'Enter' && sendTest()}/>
+            <button onClick={sendTest} disabled={testing}
+              className='px-4 py-2 rounded-xl bg-primary text-white text-sm font-semibold disabled:opacity-50'>
+              {testing ? 'Sending...' : 'Send Test'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
