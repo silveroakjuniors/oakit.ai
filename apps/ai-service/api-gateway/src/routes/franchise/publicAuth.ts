@@ -46,7 +46,9 @@ router.post('/partners/login', loginThrottle, async (req: Request, res: Response
     if (!email || !password) return res.status(400).json({ error: 'email and password required' });
 
     const row = await pool.query(
-      `SELECT id, franchise_id, name, email, password_hash, is_active FROM franchise_partners WHERE email=$1`,
+      `SELECT id, franchise_id, name, email, password_hash, is_active
+       FROM franchise_partners
+       WHERE email = $1 OR official_email = $1`,
       [email.trim().toLowerCase()]
     );
     if (row.rows.length === 0 || !row.rows[0].is_active) {

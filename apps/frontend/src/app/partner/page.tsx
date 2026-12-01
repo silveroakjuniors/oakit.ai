@@ -22,9 +22,14 @@ export default function PartnerDashboard() {
     if (!t) { router.push('/partner/login'); return; }
     const API = API_BASE;
     fetch(API + '/api/v1/partner/project', { headers: { Authorization: 'Bearer ' + t } })
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) setProject(d); else router.push('/partner/login'); })
-      .catch(() => router.push('/partner/login'))
+      .then(async r => {
+        if (r.status === 401) { router.push('/partner/login'); return null; }
+        if (r.status === 404) return null; // no project assigned yet — show empty state, not a redirect
+        if (!r.ok) return null;
+        return r.json();
+      })
+      .then(d => { setProject(d); })
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 
@@ -47,7 +52,21 @@ export default function PartnerDashboard() {
   function logout() { localStorage.removeItem('partner_token'); localStorage.removeItem('partner_name'); router.push('/partner/login'); }
 
   if (loading) return <div className='min-h-screen flex items-center justify-center'><div className='w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin'/></div>;
-  if (!project) return null;
+  if (!project) return (
+    <div className='min-h-screen bg-gray-50'>
+      <header className='bg-white border-b border-gray-100 px-4 py-3 flex items-center justify-between sticky top-0 z-10'>
+        <div className='flex items-center gap-2'><div><p className='text-sm font-bold text-gray-900'>Silver Oak Juniors</p><p className='text-[10px] text-gray-400'>Partner Portal</p></div></div>
+        <div className='flex items-center gap-3'><span className='text-xs text-gray-500 hidden sm:block'>{partnerName}</span><button onClick={logout} className='text-xs text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg hover:bg-gray-100'>Sign out</button></div>
+      </header>
+      <div className='p-4 max-w-3xl mx-auto py-16 text-center'>
+        <div className='w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-4'>
+          <svg className='w-7 h-7 text-primary' fill='none' viewBox='0 0 24 24' stroke='currentColor' strokeWidth='1.8'><path strokeLinecap='round' strokeLinejoin='round' d='M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'/></svg>
+        </div>
+        <h2 className='text-lg font-bold text-gray-900'>No project assigned yet</h2>
+        <p className='text-sm text-gray-400 mt-1 max-w-sm mx-auto'>You are logged in, but Silver Oak Juniors has not assigned an onboarding project to you yet. You will see your tasks here once a project is assigned.</p>
+      </div>
+    </div>
+  );
 
   const myItems = project.checklist.filter(i => i.assigned_to_partner || i.owner === 'franchisee' || i.owner === 'both');
   const done = myItems.filter(i => i.status === 'completed').length;
