@@ -1,0 +1,133 @@
+/**
+ * Franchise PUBLIC auth routes — NO JWT required
+ * Mounted FIRST at /api/v1/franchise, before the dashboard/curriculum routers
+ * which apply router.use(jwtVerify) to everything under /api/v1/franchise.
+ *
+ * POST /api/v1/franchise/partners/accept-invite  — partner sets password
+ * POST /api/v1/franchise/partners/login          — partner login
+ * POST /api/v1/franchise/vendors/accept-invite   — vendor sets password
+ * POST /api/v1/franchise/vendors/login           — vendor login
+ */
+
+import { Router, Request, Response } from 'express';
+import { pool } from '../../lib/db';
+import bcrypt from 'bcryptjs';
+import { loginThrottle } from '../../middleware/rateLimit';
+
+const router = Router();
+
+// ── Partner accept-invite ─────────────────────────────────────────────────────
+router.post('/partners/accept-invite', async (req: Request, res: Response) => {
+  try {
+    const { token, password } = req.body;
+    if (!token || !password) return res.status(400).json({ error: 'token and password are required' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+
+    const row = await pool.query(
+      `SELECT id, name, email FROM franchise_partners
+       WHERE invite_token = $1 AND invite_accepted_at IS NULL`,
+      [token]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Invalid or already used invite link' });
+
+    const hash = await bcrypt.hash(password, 12);
+    await pool.query(
+      `UPDATE franchise_partners SET password_hash=$1, is_active=true, invite_accepted_at=now(), invite_token=NULL WHERE id=$2`,
+      [hash, row.rows[0].id]
+    );
+    return res.json({ success: true, message: 'Account activated. You can now log in.' });
+  } catch (err) { console.error('[partner accept-invite]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Partner login ─────────────────────────────────────────────────────────────
+router.post('/partners/login', loginThrottle, async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) return res.status(400).json({ error: 'email and password required' });
+
+    const row = await pool.query(
+      `SELECT id, franchise_id, name, email, password_hash, is_active FROM franchise_partners WHERE email=$1`,
+      [email.trim().toLowerCase()]
+    );
+    if (row.rows.length === 0 || !row.rows[0].is_active) {
+      return res.status(401).json({ error: 'Invalid credentials or account not activated' });
+    }
+    const valid = await bcrypt.compare(password, row.rows[0].password_hash);
+    if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const { signToken } = await import('../../lib/jwt');
+    const token = signToken({
+      user_id: row.rows[0].id,
+      id: row.rows[0].id,
+      role: 'partner',
+      franchise_id: row.rows[0].franchise_id,
+      partner_id: row.rows[0].id,
+      name: row.rows[0].name,
+      email: row.rows[0].email,
+    } as any);
+    return res.json({ token, name: row.rows[0].name, email: row.rows[0].email, role: 'partner' });
+  } catch (err) { console.error('[partner login]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Vendor accept-invite ──────────────────────────────────────────────────────
+router.post('/vendors/accept-invite', async (req: Request, res: Response) => {
+  try {
+    const { token, password } = req.body;
+    if (!token || !password) return res.status(400).json({ error: 'token and password are required' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+
+    const row = await pool.query(
+      `SELECT id, name, email FROM franchise_vendors
+       WHERE invite_token = $1 AND invite_accepted_at IS NULL`,
+      [token]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Invalid or already used invite link' });
+
+    const hash = await bcrypt.hash(password, 12);
+    await pool.query(
+      `UPDATE franchise_vendors SET password_hash=$1, is_active=true, invite_accepted_at=now(), invite_token=NULL WHERE id=$2`,
+      [hash, row.rows[0].id]
+    );
+    return res.json({ success: true, message: 'Account activated. You can now log in.' });
+  } catch (err) { console.error('[vendor accept-invite]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Vendor login ──────────────────────────────────────────────────────────────
+router.post('/vendors/login', loginThrottle, async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) return res.status(400).json({ error: 'email and password required' });
+
+    const row = await pool.query(
+      `SELECT id, franchise_id, name, email, password_hash, is_active, company_name, category
+       FROM franchise_vendors WHERE email=$1`,
+      [email.trim().toLowerCase()]
+    );
+    if (row.rows.length === 0 || !row.rows[0].is_active) {
+      return res.status(401).json({ error: 'Invalid credentials or account not activated' });
+    }
+    const valid = await bcrypt.compare(password, row.rows[0].password_hash);
+    if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const { signToken } = await import('../../lib/jwt');
+    const token = signToken({
+      user_id: row.rows[0].id,
+      id: row.rows[0].id,
+      role: 'vendor',
+      franchise_id: row.rows[0].franchise_id,
+      vendor_id: row.rows[0].id,
+      name: row.rows[0].name,
+      email: row.rows[0].email,
+    } as any);
+    return res.json({
+      token,
+      name: row.rows[0].name,
+      email: row.rows[0].email,
+      company_name: row.rows[0].company_name,
+      category: row.rows[0].category,
+      role: 'vendor',
+    });
+  } catch (err) { console.error('[vendor login]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+export default router;

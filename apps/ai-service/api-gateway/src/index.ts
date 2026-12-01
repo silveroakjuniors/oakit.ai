@@ -67,6 +67,7 @@ import franchiseCurriculumRouter from './routes/franchise/curriculum';
 import franchiseSchoolsRouter from './routes/franchise/schools';
 import franchiseProjectsRouter from './routes/franchise/projects';
 import franchiseVendorsRouter from './routes/franchise/vendors';
+import franchisePublicAuthRouter from './routes/franchise/publicAuth';
 import partnerPortalRouter from './routes/partner/portal';
 import vendorPortalRouter from './routes/partner/vendorPortal';
 import aiRouter from './routes/ai';
@@ -352,6 +353,10 @@ app.use('/api/v1/super-admin/platform-billing', platformBillingRouter);
 app.use('/api/v1/admin/ai-usage', adminAiUsageRouter);
 
 // Franchise admin dashboard
+// NOTE: publicAuth MUST be first — the dashboard/curriculum routers apply
+// router.use(jwtVerify) to everything under /api/v1/franchise, which would
+// block the unauthenticated partner/vendor accept-invite + login requests.
+app.use('/api/v1/franchise', franchisePublicAuthRouter);
 app.use('/api/v1/franchise', franchiseDashboardRouter);
 app.use('/api/v1/franchise', franchiseCurriculumRouter);
 app.use('/api/v1/franchise/schools', franchiseSchoolsRouter);
