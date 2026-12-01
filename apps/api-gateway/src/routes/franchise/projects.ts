@@ -172,6 +172,75 @@ router.post('/partners/:id/resend-invite', async (req: Request, res: Response) =
   } catch (err) { console.error('[resend-invite]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── PATCH /partners/:id — edit partner ────────────────────────────────────────
+router.patch('/partners/:id', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const { name, email, official_email, mobile, company_name, city, notes, is_active } = req.body;
+    if (official_email && !String(official_email).trim().toLowerCase().endsWith('@silveroakjuniors.in')) {
+      return res.status(400).json({ error: 'Official email must be a @silveroakjuniors.in address' });
+    }
+
+    const result = await pool.query(
+      `UPDATE franchise_partners SET
+         name          = COALESCE($1, name),
+         email         = COALESCE($2, email),
+         official_email = COALESCE($3, official_email),
+         mobile        = COALESCE($4, mobile),
+         company_name  = COALESCE($5, company_name),
+         city          = COALESCE($6, city),
+         notes         = COALESCE($7, notes),
+         is_active     = COALESCE($8, is_active)
+       WHERE id = $9 AND franchise_id = $10
+       RETURNING id, name, email, official_email, mobile, company_name, city, notes, is_active, invite_accepted_at`,
+      [name?.trim() || null,
+       email?.trim().toLowerCase() || null,
+       official_email?.trim().toLowerCase() || null,
+       mobile || null, company_name || null, city || null, notes || null,
+       is_active !== undefined ? is_active : null,
+       req.params.id, franchiseId]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Partner not found' });
+    return res.json(result.rows[0]);
+  } catch (err: any) {
+    if (err?.code === '23505') return res.status(409).json({ error: 'A partner with this email already exists' });
+    console.error('[partners PATCH]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── DELETE /partners/:id — delete partner ─────────────────────────────────────
+router.delete('/partners/:id', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const partner = await pool.query(
+      `SELECT id FROM franchise_partners WHERE id=$1 AND franchise_id=$2`,
+      [req.params.id, franchiseId]
+    );
+    if (partner.rows.length === 0) return res.status(404).json({ error: 'Partner not found' });
+
+    // Check for assigned projects
+    const projects = await pool.query(
+      `SELECT name FROM franchise_projects WHERE franchise_partner_id=$1 AND deleted_at IS NULL`,
+      [req.params.id]
+    );
+    if (projects.rows.length > 0) {
+      const names = projects.rows.map((r: any) => r.name).join(', ');
+      return res.status(409).json({ error: `Partner is assigned to project(s): ${names}. Remove the assignment first.` });
+    }
+
+    await pool.query(`DELETE FROM franchise_partners WHERE id=$1`, [req.params.id]);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[partners DELETE]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ── GET /projects ──────────────────────────────────────────────────────────────
 router.get('/projects', async (req: Request, res: Response) => {
   try {

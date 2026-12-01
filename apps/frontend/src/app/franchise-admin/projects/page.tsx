@@ -1,6 +1,6 @@
 ﻿'use client';
 import { useState, useEffect } from 'react';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, apiPatch, apiDelete } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 import Link from 'next/link';
 
@@ -25,6 +25,10 @@ export default function ProjectsPage() {
   const [showPartners, setShowPartners] = useState(false);
   const [resending, setResending] = useState<string | null>(null);
   const [resendMsg, setResendMsg] = useState('');
+  const [editing, setEditing] = useState<Partner | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', email: '', official_email: '', mobile: '', company_name: '', city: '' });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
   const [form, setForm] = useState({ name:'', city:'', franchise_partner_id:'', expected_launch_date:'', priority:'high', description:'', budget:'' });
   const [inviteForm, setInviteForm] = useState({ name:'', email:'', official_email:'', mobile:'', company_name:'', city:'' });
   const [saving, setSaving] = useState(false);
@@ -77,6 +81,42 @@ export default function ProjectsPage() {
       await load();
     } catch (e: any) { setResendMsg(e?.message || 'Failed to resend'); }
     finally { setResending(null); }
+  }
+
+  function startEdit(p: Partner) {
+    setEditing(p);
+    setEditError('');
+    setEditForm({
+      name: p.name, email: p.email, official_email: p.official_email || '',
+      mobile: '', company_name: p.company_name || '', city: '',
+    });
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    if (!editForm.name.trim()) { setEditError('Name is required'); return; }
+    setSavingEdit(true); setEditError('');
+    try {
+      const patch: Record<string, unknown> = { name: editForm.name.trim() };
+      if (editForm.email.trim()) patch.email = editForm.email.trim();
+      if (editForm.official_email.trim()) patch.official_email = editForm.official_email.trim();
+      if (editForm.mobile.trim()) patch.mobile = editForm.mobile.trim();
+      if (editForm.company_name.trim()) patch.company_name = editForm.company_name.trim();
+      await apiPatch('/api/v1/franchise/partners/' + editing.id, patch, token);
+      setEditing(null);
+      setResendMsg('Partner updated');
+      await load();
+    } catch (e: any) { setEditError(e?.message || 'Failed to update'); }
+    finally { setSavingEdit(false); }
+  }
+
+  async function deletePartner(p: Partner) {
+    if (!confirm(`Delete partner "${p.name}"? This cannot be undone.`)) return;
+    try {
+      await apiDelete('/api/v1/franchise/partners/' + p.id, token);
+      setResendMsg('Partner deleted');
+      await load();
+    } catch (e: any) { setResendMsg(e?.message || 'Failed to delete'); }
   }
 
   const pct = (p: Project) => p.total_items > 0 ? Math.round((p.completed_items / p.total_items) * 100) : 0;
@@ -150,7 +190,24 @@ export default function ProjectsPage() {
 
             {resendMsg && <div className="bg-blue-50 border border-blue-100 rounded-lg px-3 py-2 mb-3 text-xs text-blue-700">{resendMsg}</div>}
 
-            {partners.length === 0 ? (
+            {editing ? (
+              <div className="space-y-3 border border-gray-200 rounded-xl p-4 bg-gray-50">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-gray-800">Edit Partner</p>
+                  <button onClick={() => setEditing(null)} className="w-6 h-6 rounded-lg hover:bg-gray-200 text-gray-400">&times;</button>
+                </div>
+                {editError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{editError}</p>}
+                <div><label className="text-xs font-medium text-gray-600">Name</label><input className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" value={editForm.name} onChange={e => setEditForm(f => ({...f, name: e.target.value}))}/></div>
+                <div><label className="text-xs font-medium text-gray-600">Email</label><input type="email" className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" value={editForm.email} onChange={e => setEditForm(f => ({...f, email: e.target.value}))}/></div>
+                <div><label className="text-xs font-medium text-gray-600">Official Email</label><input className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm font-mono" value={editForm.official_email} onChange={e => setEditForm(f => ({...f, official_email: e.target.value}))}/></div>
+                <div><label className="text-xs font-medium text-gray-600">Mobile</label><input className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" placeholder="Leave blank to keep" value={editForm.mobile} onChange={e => setEditForm(f => ({...f, mobile: e.target.value}))}/></div>
+                <div><label className="text-xs font-medium text-gray-600">Company</label><input className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" value={editForm.company_name} onChange={e => setEditForm(f => ({...f, company_name: e.target.value}))}/></div>
+                <div className="flex gap-2 pt-1">
+                  <button onClick={() => setEditing(null)} className="flex-1 py-2 rounded-xl border border-gray-200 text-sm text-gray-600">Cancel</button>
+                  <button onClick={saveEdit} disabled={savingEdit} className="flex-1 py-2 rounded-xl bg-primary text-white text-sm font-semibold disabled:opacity-50">{savingEdit ? 'Saving...' : 'Save Changes'}</button>
+                </div>
+              </div>
+            ) : partners.length === 0 ? (
               <p className="text-sm text-gray-400 text-center py-8">No partners invited yet</p>
             ) : (
               <div className="space-y-2">
@@ -177,6 +234,20 @@ export default function ProjectsPage() {
                         {resending === p.id ? 'Sending...' : 'Resend Invite Email'}
                       </button>
                     )}
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        onClick={() => startEdit(p)}
+                        className="flex-1 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-600 text-xs font-semibold hover:bg-gray-50"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => deletePartner(p)}
+                        className="flex-1 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-600 text-xs font-semibold hover:bg-red-100"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
