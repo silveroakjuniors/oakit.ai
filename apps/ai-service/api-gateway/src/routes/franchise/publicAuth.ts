@@ -24,17 +24,75 @@ router.post('/partners/accept-invite', async (req: Request, res: Response) => {
     if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
 
     const row = await pool.query(
-      `SELECT id, name, email FROM franchise_partners
+      `SELECT id, franchise_id, name, email, official_email, city, company_name
+       FROM franchise_partners
        WHERE invite_token = $1 AND invite_accepted_at IS NULL`,
       [token]
     );
     if (row.rows.length === 0) return res.status(404).json({ error: 'Invalid or already used invite link' });
 
+    const partner = row.rows[0];
     const hash = await bcrypt.hash(password, 12);
     await pool.query(
       `UPDATE franchise_partners SET password_hash=$1, is_active=true, invite_accepted_at=now(), invite_token=NULL WHERE id=$2`,
-      [hash, row.rows[0].id]
+      [hash, partner.id]
     );
+
+    // ── Auto-create the onboarding project with the full checklist ──────────
+    const existing = await pool.query(
+      `SELECT id FROM franchise_projects WHERE franchise_partner_id = $1 AND deleted_at IS NULL`,
+      [partner.id]
+    );
+    if (existing.rows.length === 0) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+
+        const proj = await client.query(
+          `INSERT INTO franchise_projects
+             (franchise_id, franchise_partner_id, name, description, city, status, priority)
+           VALUES ($1,$2,$3,$4,$5,'active','high')
+           RETURNING id`,
+          [partner.franchise_id, partner.id,
+           `Franchise Onboarding - ${partner.company_name || partner.name}`,
+           'Auto-created on partner account activation. Contains the standard Silver Oak Juniors onboarding checklist.',
+           partner.city || null]
+        );
+        const projectId = proj.rows[0].id;
+
+        const templates = await client.query(
+          `SELECT * FROM franchise_checklist_templates
+           WHERE franchise_id IS NULL OR franchise_id = $1
+           ORDER BY sort_category, sort_order`,
+          [partner.franchise_id]
+        );
+
+        for (const t of templates.rows) {
+          await client.query(
+            `INSERT INTO franchise_checklist_items
+               (project_id, template_item_id, category, title, description, owner, is_required, sort_order)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+            [projectId, t.id, t.category, t.title, t.description, t.owner, t.is_required, t.sort_order]
+          );
+        }
+
+        await client.query(
+          `INSERT INTO franchise_project_activity
+             (project_id, actor_partner_id, action, entity_type, entity_id, details)
+           VALUES ($1,$2,'PROJECT_AUTO_CREATED','project',$1,$3)`,
+          [projectId, partner.id, JSON.stringify({ items: templates.rows.length })]
+        );
+
+        await client.query('COMMIT');
+        console.log(`[partner activation] Auto-created onboarding project ${projectId} with ${templates.rows.length} checklist items for ${partner.email}`);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        console.error('[partner activation] project creation failed:', err);
+      } finally {
+        client.release();
+      }
+    }
+
     return res.json({ success: true, message: 'Account activated. You can now log in.' });
   } catch (err) { console.error('[partner accept-invite]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
