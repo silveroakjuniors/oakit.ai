@@ -37,6 +37,7 @@ import {
   LogOut,
   Share2,
   MessageSquare,
+  Mail,
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
@@ -102,6 +103,7 @@ const navItems: NavItem[] = [
   { href: '/admin/settings',         label: 'Settings',         icon: Settings,        group: 'system' },
   { href: '/admin/social-media',     label: 'Social Media',     icon: Share2,          group: 'system' },
   { href: '/admin/whatsapp',         label: 'WhatsApp',         icon: MessageSquare,   group: 'system' },
+  { href: '/admin/email-config',     label: 'Email Notifications', icon: Mail,           group: 'system' },
 ];
 
 const NAV_GROUPS = [

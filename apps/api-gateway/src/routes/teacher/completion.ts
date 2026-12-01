@@ -190,22 +190,33 @@ router.post('/', async (req: Request, res: Response) => {
 
           // All parents with emails in this class (one BCC batch)
           const parents = await pool.query(
-            `SELECT DISTINCT pu.id AS parent_id, pu.email
+            `SELECT DISTINCT pu.id AS parent_id,
+                    pu.email, pu.father_email, pu.mother_email
              FROM students st
              JOIN parent_student_links psl ON psl.student_id = st.id
              JOIN parent_users pu ON pu.id = psl.parent_id
              WHERE st.section_id = $1 AND st.school_id = $2
                AND pu.is_active = true
-               AND pu.email IS NOT NULL AND pu.email_notifications_enabled = true`,
+               AND pu.email_notifications_enabled = true
+               AND (pu.email IS NOT NULL OR pu.father_email IS NOT NULL OR pu.mother_email IS NOT NULL)`,
             [section_id, school_id]
           );
 
           if (parents.rows.length > 0) {
+            // Collect all unique emails across email/father_email/mother_email
+            const emailSet = new Set<string>();
+            const idSet = new Set<string>();
+            for (const row of parents.rows) {
+              if (row.email) emailSet.add(row.email);
+              if (row.father_email) emailSet.add(row.father_email);
+              if (row.mother_email) emailSet.add(row.mother_email);
+              idSet.add(row.parent_id);
+            }
             await sendClassDailySummary({
               schoolId: school_id, className, date,
               topicsCovered, homeworkItems,
-              parentEmails: [...new Set(parents.rows.map((p: any) => p.email))],
-              parentIds: [...new Set(parents.rows.map((p: any) => p.parent_id))],
+              parentEmails: [...emailSet],
+              parentIds: [...idSet],
             });
           }
         } catch (err) {

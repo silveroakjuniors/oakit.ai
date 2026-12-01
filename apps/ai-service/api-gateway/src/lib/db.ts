@@ -19,7 +19,11 @@ const sslConfig = isSupabase ? { rejectUnauthorized: false } : false;
 function buildPoolConfig() {
   const config: any = {
     ssl: sslConfig,
-    max: isPgBouncer ? 5 : 10,
+    // Supabase session pooler: max 10 connections per IP. Keep at 5 so scripts
+    // and the dev server can share the allowance without pool exhaustion.
+    max: 5,
+    idleTimeoutMillis: 30000,     // close idle connections after 30s
+    connectionTimeoutMillis: 10000, // give up waiting for a connection after 10s
     ...(isPgBouncer ? { statement_timeout: 30000 } : {}),
   };
 

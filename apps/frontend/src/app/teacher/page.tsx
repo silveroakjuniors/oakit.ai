@@ -11,6 +11,7 @@ import HomeworkModal from '@/components/HomeworkModal';
 import PendingWorkList from '@/components/ui/PendingWorkList';
 import PhotoSuggestions from '@/components/PhotoSuggestions';
 import OakitLogo from '@/components/OakitLogo';
+import EmailCaptureModal from '@/components/EmailCaptureModal';
 import { useSessionManager } from '@/hooks/useSessionManager';
 import ThemeToggle from '@/components/ThemeToggle';
 import InlineMicButton from '@/components/InlineMicButton';
@@ -253,6 +254,7 @@ export default function TeacherPlanner() {
   const [showStreakInfo, setShowStreakInfo] = useState(false);
   const [announcements, setAnnouncements] = useState<{ id: string; title: string; body: string; created_at: string; author_name: string }[]>([]);
   const [activeAnnouncement, setActiveAnnouncement] = useState<{ id: string; title: string; body: string; created_at: string; author_name: string } | null>(null);
+  const [showEmailCapture, setShowEmailCapture] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const initialLoadDone = useRef(false);
   const todayCompletedRef = useRef(false);
@@ -292,6 +294,13 @@ export default function TeacherPlanner() {
     ).then(data => {
       setAnnouncements(data);
     }).catch(() => {});
+
+    // Email capture — show popup if teacher has no email set (once per session)
+    if (!sessionStorage.getItem('email_capture_dismissed')) {
+      apiGet<{ email: string | null }>('/api/v1/teacher/hr/profile', token)
+        .then(p => { if (!p.email) setShowEmailCapture(true); })
+        .catch(() => {});
+    }
   }
 
   async function loadStreak() {
@@ -1728,6 +1737,10 @@ export default function TeacherPlanner() {
   // -- Main render -------------------------------------------------------
   return (
     <div className="flex flex-col" style={{ height: '100dvh', background: 'var(--bg)' }}>
+      {/* Email capture popup — shows once if teacher has no email set */}
+      {showEmailCapture && (
+        <EmailCaptureModal token={token} role='teacher' onClose={() => setShowEmailCapture(false)} />
+      )}
       {/* -- Premium Header -- */}
       <header className="shrink-0 px-4 py-3 flex items-center justify-between relative overflow-hidden"
         style={{ background: 'linear-gradient(135deg, var(--brand-primary-dark) 0%, var(--brand-primary) 60%, var(--brand-primary-light) 100%)', boxShadow: '0 2px 16px rgba(31,122,90,0.30)' }}>
