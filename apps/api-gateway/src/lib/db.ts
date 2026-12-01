@@ -19,11 +19,14 @@ const sslConfig = isSupabase ? { rejectUnauthorized: false } : false;
 function buildPoolConfig() {
   const config: any = {
     ssl: sslConfig,
-    // Supabase session pooler: max 10 connections per IP. Keep at 5 so scripts
-    // and the dev server can share the allowance without pool exhaustion.
+    // Supabase session pooler: max 10 connections per IP, idle timeout ~60s.
+    // Keep pool small and use keepAlive to prevent idle disconnects.
     max: 5,
-    idleTimeoutMillis: 30000,     // close idle connections after 30s
-    connectionTimeoutMillis: 10000, // give up waiting for a connection after 10s
+    idleTimeoutMillis: 30000,       // discard idle connections after 30s (before Supabase's 60s limit)
+    connectionTimeoutMillis: 10000, // give up waiting for a free connection after 10s
+    // keepAlive prevents the TCP connection from being silently dropped
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000,
     ...(isPgBouncer ? { statement_timeout: 30000 } : {}),
   };
 
@@ -49,3 +52,9 @@ function buildPoolConfig() {
 }
 
 export const pool = new Pool(buildPoolConfig());
+
+// Log pool errors (dropped connections etc.) without crashing the process.
+// pg-pool auto-reconnects when a new query is issued.
+pool.on('error', (err) => {
+  console.error('[db] Pool client error (auto-reconnect will happen on next query):', err.message);
+});

@@ -195,6 +195,66 @@ router.post('/today', async (req: Request, res: Response) => {
       );
     }
 
+    // ── Fire-and-forget: absence digest email to absent children's parents ────
+    const absentIds = records.filter((r: any) => r.status === 'absent').map((r: any) => r.student_id);
+    if (absentIds.length > 0) {
+      setImmediate(async () => {
+        try {
+          const { sendClassAbsenceDigest } = await import('../../lib/schoolMailer');
+
+          // Absent children + their parents' emails
+          const info = await pool.query(
+            `SELECT DISTINCT pu.id AS parent_id, pu.email, st.name AS child_name
+             FROM students st
+             JOIN parent_student_links psl ON psl.student_id = st.id
+             JOIN parent_users pu ON pu.id = psl.parent_id
+             WHERE st.id = ANY($1::uuid[]) AND st.school_id = $2
+               AND pu.is_active = true
+               AND pu.email IS NOT NULL AND pu.email_notifications_enabled = true`,
+            [absentIds, school_id]
+          );
+          if (info.rows.length === 0) return;
+
+          // Class name
+          const cls = await pool.query(
+            `SELECT c.name AS class_name, s.section_label
+             FROM sections s JOIN classes c ON c.id = s.class_id WHERE s.id = $1`,
+            [section_id]
+          );
+          const className = cls.rows[0]
+            ? `${cls.rows[0].class_name} ${cls.rows[0].section_label || ''}`.trim() : 'Class';
+
+          // What was covered today in this class (from day plans)
+          const topics = await pool.query(
+            `SELECT DISTINCT cc.subject, cc.topic_label
+             FROM day_plans dp
+             JOIN curriculum_chunks cc ON cc.id = dp.chunk_id
+             WHERE dp.section_id = $1 AND dp.plan_date = $2`,
+            [section_id, today]
+          );
+          const topicsCovered = topics.rows.map((t: any) => ({
+            subject: t.subject || 'Classwork',
+            topic: t.topic_label || 'Daily activity',
+          }));
+
+          // Help tips: derived from covered topics
+          const helpTips = topicsCovered.length > 0
+            ? `You can help your child catch up by revising today's topics — "${topicsCovered.map(t => t.topic).join('", "')}" — for 10-15 minutes at home. Ask them about it, and they'll love showing you what they know!`
+            : `A gentle conversation about their day and some quiet activity time will help them settle back in tomorrow.`;
+
+          await sendClassAbsenceDigest({
+            schoolId: school_id, className, date: today,
+            absentChildNames: [...new Set(info.rows.map((r: any) => r.child_name))],
+            parentEmails: [...new Set(info.rows.map((r: any) => r.email))],
+            parentIds: [...new Set(info.rows.map((r: any) => r.parent_id))],
+            topicsCovered, helpTips,
+          });
+        } catch (err) {
+          console.error('[attendance email]', err);
+        }
+      });
+    }
+
     return res.json({ message: 'Attendance submitted', date: today, late_marking_warning, holiday_note });
   } catch (err) {
     console.error(err);

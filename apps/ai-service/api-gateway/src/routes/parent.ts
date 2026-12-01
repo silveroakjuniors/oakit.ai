@@ -998,7 +998,7 @@ router.get('/profile', async (req: Request, res: Response) => {
   try {
     const { user_id } = req.user!;
     const result = await pool.query(
-      `SELECT id, name, mobile FROM parent_users WHERE id = $1`,
+      `SELECT id, name, mobile, email, father_email, mother_email, email_notifications_enabled FROM parent_users WHERE id = $1`,
       [user_id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Profile not found' });
@@ -1016,6 +1016,10 @@ router.get('/profile', async (req: Request, res: Response) => {
       id: p.id,
       name: p.name,
       mobile: p.mobile,
+      email: p.email || null,
+      father_email: p.father_email || null,
+      mother_email: p.mother_email || null,
+      email_notifications_enabled: p.email_notifications_enabled,
       mobile_can_update,
     });
   } catch (err) {

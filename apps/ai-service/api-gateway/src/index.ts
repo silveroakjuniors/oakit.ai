@@ -21,6 +21,7 @@ import adminDashboardRouter from './routes/admin/dashboard';
 import adminAuditRouter from './routes/admin/audit';
 import timeMachineRouter from './routes/admin/timeMachine';
 import adminGoogleDriveRouter from './routes/admin/googleDrive';
+import adminEmailConfigRouter from './routes/admin/emailConfig';
 import teacherPlansRouter from './routes/teacher/plans';
 import teacherCoverageRouter from './routes/teacher/coverage';
 import teacherAttendanceRouter from './routes/teacher/attendance';
@@ -300,6 +301,7 @@ app.use('/api/v1/admin/dashboard', adminDashboardRouter);
 app.use('/api/v1/admin/audit', adminAuditRouter);
 app.use('/api/v1/admin/time-machine', timeMachineRouter);
 app.use('/api/v1/admin/google-drive', adminGoogleDriveRouter);
+app.use('/api/v1/admin/email-config', adminEmailConfigRouter);
 
 // Teacher
 app.use('/api/v1/teacher/plan', teacherPlansRouter);

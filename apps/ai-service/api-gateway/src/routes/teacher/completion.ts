@@ -148,6 +148,83 @@ router.post('/', async (req: Request, res: Response) => {
       } catch { /* non-critical */ }
     }
 
+    // ── Fire-and-forget: ONE daily summary email per class, all parents BCC'd ──
+    if (covered_chunk_ids.length > 0) {
+      setImmediate(async () => {
+        try {
+          const { sendClassDailySummary } = await import('../../lib/schoolMailer');
+
+          // Topic details for covered chunks
+          const topics = await pool.query(
+            `SELECT cc.subject, cc.topic_label
+             FROM curriculum_chunks cc
+             WHERE cc.id = ANY($1::uuid[])`,
+            [covered_chunk_ids]
+          );
+          const topicsCovered = topics.rows.map((t: any) => ({
+            subject: t.subject || 'Classwork',
+            topic: t.topic_label || 'Activity completed',
+          }));
+
+          // Class name
+          const classInfo = await pool.query(
+            `SELECT c.name AS class_name, s.section_label
+             FROM sections s JOIN classes c ON c.id = s.class_id
+             WHERE s.id = $1`,
+            [section_id]
+          );
+          const className = classInfo.rows[0]
+            ? `${classInfo.rows[0].class_name} ${classInfo.rows[0].section_label || ''}`.trim()
+            : 'Class';
+
+          // Today's homework for the section
+          const hw = await pool.query(
+            `SELECT topic_label, formatted_text FROM teacher_homework
+             WHERE section_id = $1 AND homework_date = $2 AND chunk_id IS NOT NULL`,
+            [section_id, date]
+          );
+          const homeworkItems = hw.rows.map((h: any) => ({
+            subject: h.topic_label || 'Homework',
+            description: (h.formatted_text || '').slice(0, 300),
+          }));
+
+          // All parents with emails in this class (one BCC batch)
+          const parents = await pool.query(
+            `SELECT DISTINCT pu.id AS parent_id,
+                    pu.email, pu.father_email, pu.mother_email
+             FROM students st
+             JOIN parent_student_links psl ON psl.student_id = st.id
+             JOIN parent_users pu ON pu.id = psl.parent_id
+             WHERE st.section_id = $1 AND st.school_id = $2
+               AND pu.is_active = true
+               AND pu.email_notifications_enabled = true
+               AND (pu.email IS NOT NULL OR pu.father_email IS NOT NULL OR pu.mother_email IS NOT NULL)`,
+            [section_id, school_id]
+          );
+
+          if (parents.rows.length > 0) {
+            // Collect all unique emails across email/father_email/mother_email
+            const emailSet = new Set<string>();
+            const idSet = new Set<string>();
+            for (const row of parents.rows) {
+              if (row.email) emailSet.add(row.email);
+              if (row.father_email) emailSet.add(row.father_email);
+              if (row.mother_email) emailSet.add(row.mother_email);
+              idSet.add(row.parent_id);
+            }
+            await sendClassDailySummary({
+              schoolId: school_id, className, date,
+              topicsCovered, homeworkItems,
+              parentEmails: [...emailSet],
+              parentIds: [...idSet],
+            });
+          }
+        } catch (err) {
+          console.error('[completion email]', err);
+        }
+      });
+    }
+
     return res.status(201).json(result.rows[0]);
   } catch (err) {
     console.error(err);
