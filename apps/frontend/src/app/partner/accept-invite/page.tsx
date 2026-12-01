@@ -2,6 +2,8 @@
 import { useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 
+import { API_BASE } from '@/lib/api';
+
 function AcceptInviteInner() {
   const sp = useSearchParams();
   const token = sp.get('token') || '';
@@ -17,8 +19,7 @@ function AcceptInviteInner() {
     if (password !== confirm) { setError('Passwords do not match'); return; }
     setLoading(true); setError('');
     try {
-      const API = process.env.NEXT_PUBLIC_API_URL || '';
-      const r = await fetch(API + '/api/v1/franchise/partners/accept-invite', {
+      const r = await fetch(`${API_BASE}/api/v1/franchise/partners/accept-invite`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, password })

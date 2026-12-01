@@ -1,6 +1,7 @@
 ﻿'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { API_BASE } from '@/lib/api';
 
 export default function PartnerLoginPage() {
   const router = useRouter();
@@ -12,8 +13,7 @@ export default function PartnerLoginPage() {
   async function login() {
     setLoading(true); setError('');
     try {
-      const API = process.env.NEXT_PUBLIC_API_URL || '';
-      const r = await fetch(API + '/api/v1/franchise/partners/login', {
+      const r = await fetch(`${API_BASE}/api/v1/franchise/partners/login`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
       });

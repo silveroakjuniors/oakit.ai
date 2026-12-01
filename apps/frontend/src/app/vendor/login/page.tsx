@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { API_BASE } from '@/lib/api';
+
 export default function VendorLoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -13,8 +15,7 @@ export default function VendorLoginPage() {
     if (!email || !password) { setError('Email and password are required'); return; }
     setLoading(true); setError('');
     try {
-      const API = process.env.NEXT_PUBLIC_API_URL || '';
-      const r = await fetch(`${API}/api/v1/franchise/vendors/login`, {
+      const r = await fetch(`${API_BASE}/api/v1/franchise/vendors/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),

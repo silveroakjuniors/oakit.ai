@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { API_BASE } from '@/lib/api';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Project {
@@ -39,7 +40,7 @@ function formatBytes(b: number) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function VendorDashboard() {
   const router = useRouter();
-  const API = process.env.NEXT_PUBLIC_API_URL || '';
+  const API = API_BASE;
 
   const [vendorName, setVendorName] = useState('');
   const [companyName, setCompanyName] = useState('');

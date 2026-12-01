@@ -1,5 +1,6 @@
 ﻿'use client';
 import { useState, useEffect } from 'react';
+import { API_BASE } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 
 interface ChecklistItem { id: string; category: string; title: string; description: string; owner: string; is_required: boolean; status: string; assigned_to_partner: boolean; }
@@ -19,7 +20,7 @@ export default function PartnerDashboard() {
     const n = localStorage.getItem('partner_name') || '';
     setPartnerName(n);
     if (!t) { router.push('/partner/login'); return; }
-    const API = process.env.NEXT_PUBLIC_API_URL || '';
+    const API = API_BASE;
     fetch(API + '/api/v1/partner/project', { headers: { Authorization: 'Bearer ' + t } })
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d) setProject(d); else router.push('/partner/login'); })
@@ -31,7 +32,7 @@ export default function PartnerDashboard() {
     const t = localStorage.getItem('partner_token') || '';
     setUpdating(itemId);
     try {
-      const API = process.env.NEXT_PUBLIC_API_URL || '';
+      const API = API_BASE;
       const r = await fetch(API + '/api/v1/partner/checklist/' + itemId, {
         method: 'PATCH', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' },
         body: JSON.stringify({ status })
