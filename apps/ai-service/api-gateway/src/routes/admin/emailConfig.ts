@@ -132,7 +132,7 @@ router.post('/test', async (req: Request, res: Response) => {
   }
 });
 
-// ── GET stats — today's budget usage ─────────────────────────────────────────
+// ── GET /stats — budget usage + parent/teacher email adoption ─────────────────
 router.get('/stats', async (req: Request, res: Response) => {
   try {
     const { school_id } = req.user!;
@@ -141,7 +141,37 @@ router.get('/stats', async (req: Request, res: Response) => {
     const key = `emailbudget:${school_id}:${ymd}`;
     let used = 0;
     try { used = parseInt((await redis.get(key)) || '0', 10); } catch {}
-    return res.json({ used_today: used, daily_limit: DAILY_LIMIT, remaining: DAILY_LIMIT - used });
+
+    // Parent email adoption
+    const parents = await pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE email IS NOT NULL OR father_email IS NOT NULL OR mother_email IS NOT NULL)::int AS with_email,
+         COUNT(*) FILTER (WHERE email IS NULL AND father_email IS NULL AND mother_email IS NULL)::int AS without_email,
+         COUNT(*)::int AS total
+       FROM parent_users WHERE school_id = $1 AND is_active = true`,
+      [school_id]
+    );
+
+    // Teacher email adoption (teachers + principals)
+    const teachers = await pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE u.email IS NOT NULL AND u.email != '')::int AS with_email,
+         COUNT(*) FILTER (WHERE u.email IS NULL OR u.email = '')::int AS without_email,
+         COUNT(*)::int AS total
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+       WHERE u.school_id = $1 AND u.is_active = true
+         AND r.name IN ('teacher','class teacher','supporting teacher','Center Head','principal')`,
+      [school_id]
+    );
+
+    return res.json({
+      used_today: used,
+      daily_limit: DAILY_LIMIT,
+      remaining: DAILY_LIMIT - used,
+      parents: parents.rows[0],
+      teachers: teachers.rows[0],
+    });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load stats' });
   }

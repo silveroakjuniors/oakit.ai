@@ -13,7 +13,13 @@ interface EmailConfig {
   notification_smtp_user: string | null;
   has_password: boolean;
 }
-interface BudgetStats { used_today: number; daily_limit: number; remaining: number; }
+interface BudgetStats {
+  used_today: number;
+  daily_limit: number;
+  remaining: number;
+  parents?: { with_email: number; without_email: number; total: number };
+  teachers?: { with_email: number; without_email: number; total: number };
+}
 
 export default function EmailConfigPage() {
   const token = getToken() || '';
@@ -127,6 +133,48 @@ export default function EmailConfigPage() {
           <p className='text-[10px] text-gray-400 mt-1.5'>
             Hostinger allows 100 messages/day. Each class gets one batched email (all parents BCC'd).
           </p>
+
+          {/* Email adoption stats */}
+          {(stats.parents || stats.teachers) && (
+            <div className='mt-4 pt-4 border-t border-gray-100 grid grid-cols-2 gap-3'>
+              {stats.parents && (
+                <div className='rounded-xl bg-gray-50 border border-gray-100 p-3'>
+                  <p className='text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-2'>Parents</p>
+                  <div className='flex items-end justify-between mb-1'>
+                    <span className='text-xs text-gray-500'>{stats.parents.with_email} of {stats.parents.total} have email</span>
+                    <span className='text-sm font-bold text-primary'>
+                      {stats.parents.total > 0 ? Math.round((stats.parents.with_email / stats.parents.total) * 100) : 0}%
+                    </span>
+                  </div>
+                  <div className='h-1.5 bg-gray-200 rounded-full overflow-hidden'>
+                    <div className='h-full bg-primary rounded-full'
+                      style={{ width: `${stats.parents.total > 0 ? (stats.parents.with_email / stats.parents.total) * 100 : 0}%` }}/>
+                  </div>
+                  {stats.parents.without_email > 0 && (
+                    <p className='text-[10px] text-amber-600 mt-1 font-medium'>{stats.parents.without_email} pending</p>
+                  )}
+                </div>
+              )}
+              {stats.teachers && (
+                <div className='rounded-xl bg-gray-50 border border-gray-100 p-3'>
+                  <p className='text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-2'>Teachers</p>
+                  <div className='flex items-end justify-between mb-1'>
+                    <span className='text-xs text-gray-500'>{stats.teachers.with_email} of {stats.teachers.total} have email</span>
+                    <span className='text-sm font-bold text-primary'>
+                      {stats.teachers.total > 0 ? Math.round((stats.teachers.with_email / stats.teachers.total) * 100) : 0}%
+                    </span>
+                  </div>
+                  <div className='h-1.5 bg-gray-200 rounded-full overflow-hidden'>
+                    <div className='h-full bg-primary rounded-full'
+                      style={{ width: `${stats.teachers.total > 0 ? (stats.teachers.with_email / stats.teachers.total) * 100 : 0}%` }}/>
+                  </div>
+                  {stats.teachers.without_email > 0 && (
+                    <p className='text-[10px] text-amber-600 mt-1 font-medium'>{stats.teachers.without_email} pending</p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
