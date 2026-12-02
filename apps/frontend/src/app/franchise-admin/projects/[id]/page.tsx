@@ -1,5 +1,5 @@
 ﻿'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getToken } from '@/lib/auth';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -33,9 +33,25 @@ interface Project {
   documents: Doc[]; comments: any[]; creatives?: CreativeRequest[];
 }
 
+interface ActionItem {
+  id: string; title: string; description?: string; assigned_to: string;
+  priority: string; status: string; due_date?: string;
+  meeting_title?: string; meeting_date?: string; created_by_name?: string;
+}
+interface Meeting {
+  id: string; meeting_date: string; title: string; attendees?: string;
+  summary: string; decisions?: string; next_steps?: string;
+  recorded_by_name?: string; created_at: string;
+  actions: ActionItem[] | null;
+}
+
 const STATUS_COLOR: Record<string,string> = { pending:'bg-gray-100 text-gray-500', in_progress:'bg-blue-100 text-blue-700', completed:'bg-green-100 text-green-700', blocked:'bg-red-100 text-red-600', not_applicable:'bg-gray-50 text-gray-300' };
 const STATUS_LABELS: Record<string,string> = { pending:'Pending', in_progress:'In Progress', completed:'Completed', blocked:'Changes Requested', not_applicable:'N/A' };
 const OWNER_BADGE: Record<string,string> = { franchisor:'bg-primary/10 text-primary', franchisee:'bg-amber-50 text-amber-700', both:'bg-purple-50 text-purple-700' };
+
+const ACTION_STATUS_CYCLE: Record<string,string> = { open:'in_progress', in_progress:'done', done:'open' };
+const ACTION_STATUS_COLOR: Record<string,string> = { open:'bg-gray-100 text-gray-600', in_progress:'bg-blue-100 text-blue-700', done:'bg-green-100 text-green-700' };
+const PRIORITY_COLOR: Record<string,string> = { high:'bg-red-50 text-red-600', medium:'bg-amber-50 text-amber-700', low:'bg-gray-100 text-gray-500' };
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -45,7 +61,7 @@ export default function ProjectDetailPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [catFilter, setCatFilter] = useState('');
-  const [tab, setTab] = useState<'checklist' | 'documents' | 'creatives' | 'activity'>('checklist');
+  const [tab, setTab] = useState<'checklist' | 'documents' | 'creatives' | 'activity' | 'meetings'>('checklist');
   const [rejecting, setRejecting] = useState<ChecklistItem | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [actionMsg, setActionMsg] = useState('');
@@ -53,7 +69,31 @@ export default function ProjectDetailPage() {
   const [creatives, setCreatives] = useState<CreativeRequest[]>([]);
   const [updatingCreative, setUpdatingCreative] = useState<string | null>(null);
 
+  // Meetings tab state
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [actions, setActions] = useState<ActionItem[]>([]);
+  const [expandedMeeting, setExpandedMeeting] = useState<string | null>(null);
+  const [showMeetingModal, setShowMeetingModal] = useState(false);
+  const [meetingLoading, setMeetingLoading] = useState(false);
+  const [meetingForm, setMeetingForm] = useState({
+    meeting_date: new Date().toISOString().slice(0, 10),
+    title: '',
+    attendees: '',
+    summary: '',
+    decisions: '',
+    next_steps: '',
+  });
+  const [meetingActionRows, setMeetingActionRows] = useState<{ title: string; assigned_to: string; priority: string; due_date: string }[]>([]);
+  const [meetingError, setMeetingError] = useState('');
+  const [savingMeeting, setSavingMeeting] = useState(false);
+  // Standalone add action form
+  const [showAddAction, setShowAddAction] = useState(false);
+  const [addActionForm, setAddActionForm] = useState({ title: '', description: '', assigned_to: 'franchisor', priority: 'medium', due_date: '' });
+  const [savingAction, setSavingAction] = useState(false);
+  const [updatingAction, setUpdatingAction] = useState<string | null>(null);
+
   useEffect(() => { load(); }, [id]);
+  useEffect(() => { if (tab === 'meetings') loadMeetingsTab(); }, [tab]);
 
   async function load() {
     setLoading(true);
@@ -115,6 +155,81 @@ export default function ProjectDetailPage() {
     } catch {} finally { setUpdating(null); }
   }
 
+  async function loadMeetingsTab() {
+    setMeetingLoading(true);
+    try {
+      const [mR, aR] = await Promise.all([
+        fetch(`${API_BASE}/api/v1/franchise/projects/${id}/meetings`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/v1/franchise/projects/${id}/actions-only`, { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      if (mR.ok) setMeetings(await mR.json());
+      if (aR.ok) setActions(await aR.json());
+    } catch {} finally { setMeetingLoading(false); }
+  }
+
+  async function cycleActionStatus(actionId: string, currentStatus: string) {
+    setUpdatingAction(actionId);
+    const nextStatus = ACTION_STATUS_CYCLE[currentStatus] || 'open';
+    try {
+      const r = await fetch(`${API_BASE}/api/v1/franchise/projects/${id}/actions/${actionId}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (r.ok) {
+        const updated = await r.json();
+        setActions(prev => prev.map(a => a.id === actionId ? { ...a, status: updated.status } : a));
+      }
+    } catch {} finally { setUpdatingAction(null); }
+  }
+
+  async function saveAction() {
+    if (!addActionForm.title.trim()) return;
+    setSavingAction(true);
+    try {
+      const r = await fetch(`${API_BASE}/api/v1/franchise/projects/${id}/actions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(addActionForm),
+      });
+      if (r.ok) {
+        const a = await r.json();
+        setActions(prev => [a, ...prev]);
+        setAddActionForm({ title: '', description: '', assigned_to: 'franchisor', priority: 'medium', due_date: '' });
+        setShowAddAction(false);
+      }
+    } catch {} finally { setSavingAction(false); }
+  }
+
+  async function saveMeeting() {
+    if (!meetingForm.title.trim() || !meetingForm.summary.trim()) {
+      setMeetingError('Title and summary are required');
+      return;
+    }
+    setSavingMeeting(true); setMeetingError('');
+    try {
+      const payload = {
+        ...meetingForm,
+        actions: meetingActionRows.filter(r => r.title.trim()),
+      };
+      const r = await fetch(`${API_BASE}/api/v1/franchise/projects/${id}/meetings`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) { setMeetingError(d.error || 'Failed to save meeting'); return; }
+      setMeetings(prev => [d, ...prev]);
+      // Add any actions from this meeting to our actions list
+      if (d.actions?.length) setActions(prev => [...d.actions, ...prev]);
+      setShowMeetingModal(false);
+      setMeetingForm({ meeting_date: new Date().toISOString().slice(0, 10), title: '', attendees: '', summary: '', decisions: '', next_steps: '' });
+      setMeetingActionRows([]);
+    } catch (e: any) {
+      setMeetingError(e.message || 'Failed');
+    } finally { setSavingMeeting(false); }
+  }
+
   if (loading) return <div className='flex justify-center py-16'><div className='w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin'/></div>;
   if (!project) return <div className='p-6 text-sm text-gray-400'>Project not found</div>;
 
@@ -160,11 +275,11 @@ export default function ProjectDetailPage() {
       {actionMsg && <div className='mb-4 text-xs px-4 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-100'>{actionMsg}</div>}
 
       <div className='flex border-b border-gray-100 mb-4'>
-        {(['checklist','documents','creatives','activity'] as const).map(t => (
+        {(['checklist','documents','creatives','activity','meetings'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={`px-5 py-2.5 text-sm font-semibold capitalize border-b-2 -mb-px transition-colors
               ${tab === t ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-            {t === 'checklist' ? `Checklist (${total})` : t === 'documents' ? `Documents (${project.documents?.length || 0})` : t === 'creatives' ? `Creatives (${creatives.length})` : 'Activity'}
+            {t === 'checklist' ? `Checklist (${total})` : t === 'documents' ? `Documents (${project.documents?.length || 0})` : t === 'creatives' ? `Creatives (${creatives.length})` : t === 'meetings' ? 'Meetings' : 'Activity'}
           </button>
         ))}
       </div>
@@ -373,6 +488,318 @@ export default function ProjectDetailPage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {tab === 'meetings' && (
+        <div className='space-y-5'>
+          {meetingLoading ? (
+            <div className='flex justify-center py-10'><div className='w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin'/></div>
+          ) : (
+            <>
+              {/* Action Items panel */}
+              <div className='bg-white border border-gray-100 rounded-2xl overflow-hidden'>
+                <div className='px-4 py-3 bg-gray-50 border-b border-gray-100 flex items-center justify-between'>
+                  <h3 className='text-sm font-bold text-gray-800'>Action Items</h3>
+                  <button onClick={() => setShowAddAction(v => !v)}
+                    className='text-xs px-3 py-1.5 rounded-lg font-semibold text-white'
+                    style={{ background: '#E8960C' }}>
+                    + Add Action
+                  </button>
+                </div>
+
+                {/* Inline add-action form */}
+                {showAddAction && (
+                  <div className='px-4 py-4 border-b border-gray-100 bg-amber-50/40'>
+                    <div className='grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3'>
+                      <div className='sm:col-span-2'>
+                        <label className='text-xs font-medium text-gray-600 block mb-1'>Title *</label>
+                        <input value={addActionForm.title} onChange={e => setAddActionForm(f => ({ ...f, title: e.target.value }))}
+                          className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm' placeholder='Action title'/>
+                      </div>
+                      <div className='sm:col-span-2'>
+                        <label className='text-xs font-medium text-gray-600 block mb-1'>Description</label>
+                        <input value={addActionForm.description} onChange={e => setAddActionForm(f => ({ ...f, description: e.target.value }))}
+                          className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm' placeholder='Optional details'/>
+                      </div>
+                      <div>
+                        <label className='text-xs font-medium text-gray-600 block mb-1'>Assigned to</label>
+                        <select value={addActionForm.assigned_to} onChange={e => setAddActionForm(f => ({ ...f, assigned_to: e.target.value }))}
+                          className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm'>
+                          <option value='franchisor'>Franchisor</option>
+                          <option value='vendor'>Vendor</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className='text-xs font-medium text-gray-600 block mb-1'>Priority</label>
+                        <select value={addActionForm.priority} onChange={e => setAddActionForm(f => ({ ...f, priority: e.target.value }))}
+                          className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm'>
+                          <option value='low'>Low</option>
+                          <option value='medium'>Medium</option>
+                          <option value='high'>High</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className='text-xs font-medium text-gray-600 block mb-1'>Due date</label>
+                        <input type='date' value={addActionForm.due_date} onChange={e => setAddActionForm(f => ({ ...f, due_date: e.target.value }))}
+                          className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm'/>
+                      </div>
+                    </div>
+                    <div className='flex gap-2'>
+                      <button onClick={() => { setShowAddAction(false); setAddActionForm({ title: '', description: '', assigned_to: 'franchisor', priority: 'medium', due_date: '' }); }}
+                        className='px-4 py-1.5 rounded-lg border border-gray-200 text-sm text-gray-600'>Cancel</button>
+                      <button onClick={saveAction} disabled={savingAction || !addActionForm.title.trim()}
+                        className='px-4 py-1.5 rounded-lg text-white text-sm font-semibold disabled:opacity-50'
+                        style={{ background: '#E8960C' }}>
+                        {savingAction ? 'Saving...' : 'Save Action'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Grouped action list */}
+                {actions.filter(a => a.status !== 'done').length === 0 ? (
+                  <p className='text-sm text-gray-400 text-center py-8'>No open actions.</p>
+                ) : (
+                  (['franchisor', 'vendor'] as const).map(group => {
+                    const groupActions = actions.filter(a => a.assigned_to === group && a.status !== 'done');
+                    if (groupActions.length === 0) return null;
+                    return (
+                      <div key={group}>
+                        <div className='px-4 py-2 bg-gray-50/70 border-b border-gray-100'>
+                          <span className='text-[10px] font-bold uppercase tracking-wide text-gray-500'>
+                            {group === 'franchisor' ? 'Franchisor' : 'Vendor'}
+                          </span>
+                        </div>
+                        <div className='divide-y divide-gray-50'>
+                          {groupActions.map(a => (
+                            <div key={a.id} className='px-4 py-3 flex items-start gap-3'>
+                              <div className='flex-1 min-w-0'>
+                                <p className='text-sm font-medium text-gray-800'>{a.title}</p>
+                                {a.due_date && (
+                                  <p className='text-[10px] text-amber-600 mt-0.5 font-medium'>
+                                    Due: {new Date(a.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                  </p>
+                                )}
+                              </div>
+                              <div className='flex items-center gap-1.5 shrink-0'>
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold capitalize ${PRIORITY_COLOR[a.priority] || 'bg-gray-100 text-gray-500'}`}>
+                                  {a.priority}
+                                </span>
+                                <button
+                                  onClick={() => cycleActionStatus(a.id, a.status)}
+                                  disabled={updatingAction === a.id}
+                                  className={`text-[10px] px-2 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-50 ${ACTION_STATUS_COLOR[a.status] || 'bg-gray-100 text-gray-600'}`}>
+                                  {a.status.replace('_', ' ')}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Record meeting button */}
+              <div className='flex justify-end'>
+                <button onClick={() => setShowMeetingModal(true)}
+                  className='px-5 py-2.5 rounded-xl text-white text-sm font-semibold'
+                  style={{ background: '#E8960C' }}>
+                  + Record a Meeting
+                </button>
+              </div>
+
+              {/* Meeting history */}
+              {meetings.length === 0 ? (
+                <div className='bg-white border border-gray-100 rounded-2xl p-8 text-center'>
+                  <p className='text-sm text-gray-400'>No meetings recorded yet.</p>
+                </div>
+              ) : (
+                <div className='space-y-3'>
+                  {meetings.map(m => (
+                    <div key={m.id} className='bg-white border border-gray-100 rounded-2xl overflow-hidden'>
+                      <button
+                        onClick={() => setExpandedMeeting(e => e === m.id ? null : m.id)}
+                        className='w-full text-left px-4 py-3.5 flex items-start justify-between gap-3 hover:bg-gray-50 transition-colors'>
+                        <div className='flex-1 min-w-0'>
+                          <p className='text-sm font-semibold text-gray-900'>{m.title}</p>
+                          <p className='text-xs text-gray-400 mt-0.5'>
+                            {new Date(m.meeting_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+                            {m.attendees && ` · ${m.attendees}`}
+                          </p>
+                        </div>
+                        <svg className={`w-4 h-4 text-gray-400 mt-0.5 shrink-0 transition-transform ${expandedMeeting === m.id ? 'rotate-180' : ''}`}
+                          fill='none' viewBox='0 0 24 24' stroke='currentColor' strokeWidth='2'>
+                          <path strokeLinecap='round' strokeLinejoin='round' d='M19 9l-7 7-7-7'/>
+                        </svg>
+                      </button>
+
+                      {expandedMeeting === m.id && (
+                        <div className='px-4 pb-4 space-y-3 border-t border-gray-100'>
+                          {m.summary && (
+                            <div className='pt-3'>
+                              <p className='text-[10px] font-bold uppercase tracking-wide text-gray-500 mb-1'>Summary</p>
+                              <p className='text-sm text-gray-700 whitespace-pre-wrap'>{m.summary}</p>
+                            </div>
+                          )}
+                          {m.decisions && (
+                            <div>
+                              <p className='text-[10px] font-bold uppercase tracking-wide text-gray-500 mb-1'>Decisions</p>
+                              <p className='text-sm text-gray-700 whitespace-pre-wrap'>{m.decisions}</p>
+                            </div>
+                          )}
+                          {m.next_steps && (
+                            <div>
+                              <p className='text-[10px] font-bold uppercase tracking-wide text-gray-500 mb-1'>Next Steps</p>
+                              <p className='text-sm text-gray-700 whitespace-pre-wrap'>{m.next_steps}</p>
+                            </div>
+                          )}
+                          {m.actions && m.actions.length > 0 && (
+                            <div>
+                              <p className='text-[10px] font-bold uppercase tracking-wide text-gray-500 mb-2'>Actions from this meeting</p>
+                              <div className='space-y-1.5'>
+                                {m.actions.map(a => (
+                                  <div key={a.id} className='flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50'>
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold capitalize ${PRIORITY_COLOR[a.priority] || 'bg-gray-100'}`}>
+                                      {a.priority}
+                                    </span>
+                                    <span className='text-xs text-gray-800 flex-1'>{a.title}</span>
+                                    <span className='text-[10px] text-gray-500 capitalize'>{a.assigned_to}</span>
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${ACTION_STATUS_COLOR[a.status] || 'bg-gray-100 text-gray-600'}`}>
+                                      {a.status.replace('_', ' ')}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {m.recorded_by_name && (
+                            <p className='text-[10px] text-gray-400 pt-1'>
+                              Recorded by {m.recorded_by_name} &middot; {new Date(m.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Record Meeting modal */}
+      {showMeetingModal && (
+        <div className='fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 overflow-y-auto'>
+          <div className='bg-white rounded-2xl shadow-2xl w-full max-w-lg my-6'>
+            <div className='px-5 py-4 border-b border-gray-100 flex items-center justify-between'>
+              <h3 className='text-sm font-bold text-gray-900'>Record a Meeting</h3>
+              <button onClick={() => { setShowMeetingModal(false); setMeetingError(''); }}
+                className='w-7 h-7 rounded-full flex items-center justify-center hover:bg-gray-100 text-gray-400'>
+                <svg className='w-4 h-4' fill='none' viewBox='0 0 24 24' stroke='currentColor' strokeWidth='2'><path strokeLinecap='round' strokeLinejoin='round' d='M6 18L18 6M6 6l12 12'/></svg>
+              </button>
+            </div>
+            <div className='px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto'>
+              {meetingError && (
+                <div className='bg-red-50 border border-red-100 rounded-xl px-3 py-2'>
+                  <p className='text-xs text-red-600'>{meetingError}</p>
+                </div>
+              )}
+              <div className='grid grid-cols-2 gap-3'>
+                <div>
+                  <label className='text-xs font-medium text-gray-600 block mb-1'>Meeting date *</label>
+                  <input type='date' value={meetingForm.meeting_date}
+                    onChange={e => setMeetingForm(f => ({ ...f, meeting_date: e.target.value }))}
+                    className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm'/>
+                </div>
+                <div>
+                  <label className='text-xs font-medium text-gray-600 block mb-1'>Title *</label>
+                  <input value={meetingForm.title} onChange={e => setMeetingForm(f => ({ ...f, title: e.target.value }))}
+                    placeholder='Week 1 Status Connect'
+                    className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm'/>
+                </div>
+              </div>
+              <div>
+                <label className='text-xs font-medium text-gray-600 block mb-1'>Attendees</label>
+                <input value={meetingForm.attendees} onChange={e => setMeetingForm(f => ({ ...f, attendees: e.target.value }))}
+                  placeholder='Dr. Kenneth Mark, Pavan Nagaraj'
+                  className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm'/>
+              </div>
+              <div>
+                <label className='text-xs font-medium text-gray-600 block mb-1'>Summary *</label>
+                <textarea rows={3} value={meetingForm.summary} onChange={e => setMeetingForm(f => ({ ...f, summary: e.target.value }))}
+                  placeholder='What was discussed...'
+                  className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm resize-none'/>
+              </div>
+              <div>
+                <label className='text-xs font-medium text-gray-600 block mb-1'>Decisions</label>
+                <textarea rows={2} value={meetingForm.decisions} onChange={e => setMeetingForm(f => ({ ...f, decisions: e.target.value }))}
+                  placeholder='Decisions made...'
+                  className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm resize-none'/>
+              </div>
+              <div>
+                <label className='text-xs font-medium text-gray-600 block mb-1'>Next steps</label>
+                <textarea rows={2} value={meetingForm.next_steps} onChange={e => setMeetingForm(f => ({ ...f, next_steps: e.target.value }))}
+                  placeholder='Next steps agreed...'
+                  className='w-full px-3 py-2 rounded-lg border border-gray-200 text-sm resize-none'/>
+              </div>
+
+              {/* Action items repeater */}
+              <div>
+                <div className='flex items-center justify-between mb-2'>
+                  <label className='text-xs font-medium text-gray-600'>Action items from this meeting</label>
+                  <button onClick={() => setMeetingActionRows(r => [...r, { title: '', assigned_to: 'franchisor', priority: 'medium', due_date: '' }])}
+                    className='text-xs px-2 py-1 rounded-lg border border-amber-300 text-amber-700 font-semibold hover:bg-amber-50'>
+                    + Add Another Action
+                  </button>
+                </div>
+                {meetingActionRows.length === 0 && (
+                  <p className='text-xs text-gray-400'>No action items yet — click "+ Add Another Action" to add one.</p>
+                )}
+                <div className='space-y-2'>
+                  {meetingActionRows.map((row, i) => (
+                    <div key={i} className='flex items-start gap-2 p-3 bg-gray-50 rounded-xl'>
+                      <div className='flex-1 grid grid-cols-2 gap-2'>
+                        <input value={row.title} onChange={e => setMeetingActionRows(rows => rows.map((r, j) => j === i ? { ...r, title: e.target.value } : r))}
+                          placeholder='Action title' className='col-span-2 px-2 py-1.5 rounded-lg border border-gray-200 text-xs'/>
+                        <select value={row.assigned_to} onChange={e => setMeetingActionRows(rows => rows.map((r, j) => j === i ? { ...r, assigned_to: e.target.value } : r))}
+                          className='px-2 py-1.5 rounded-lg border border-gray-200 text-xs'>
+                          <option value='franchisor'>Franchisor</option>
+                          <option value='vendor'>Vendor</option>
+                        </select>
+                        <select value={row.priority} onChange={e => setMeetingActionRows(rows => rows.map((r, j) => j === i ? { ...r, priority: e.target.value } : r))}
+                          className='px-2 py-1.5 rounded-lg border border-gray-200 text-xs'>
+                          <option value='low'>Low</option>
+                          <option value='medium'>Medium</option>
+                          <option value='high'>High</option>
+                        </select>
+                        <input type='date' value={row.due_date} onChange={e => setMeetingActionRows(rows => rows.map((r, j) => j === i ? { ...r, due_date: e.target.value } : r))}
+                          className='col-span-2 px-2 py-1.5 rounded-lg border border-gray-200 text-xs'/>
+                      </div>
+                      <button onClick={() => setMeetingActionRows(rows => rows.filter((_, j) => j !== i))}
+                        className='w-7 h-7 rounded-lg flex items-center justify-center hover:bg-red-50 text-gray-400 hover:text-red-500 mt-0.5 shrink-0'>
+                        <svg className='w-4 h-4' fill='none' viewBox='0 0 24 24' stroke='currentColor' strokeWidth='1.8'>
+                          <path strokeLinecap='round' strokeLinejoin='round' d='M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16'/>
+                        </svg>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className='px-5 py-4 border-t border-gray-100 flex gap-2'>
+              <button onClick={() => { setShowMeetingModal(false); setMeetingError(''); }}
+                className='flex-1 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-600 font-semibold'>Cancel</button>
+              <button onClick={saveMeeting} disabled={savingMeeting}
+                className='flex-1 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50'
+                style={{ background: '#E8960C' }}>
+                {savingMeeting ? 'Saving...' : 'Save Meeting'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

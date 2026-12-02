@@ -250,4 +250,88 @@ router.delete('/documents/:docId', async (req: Request, res: Response) => {
   } catch (err) { console.error('[vendor/documents DELETE]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── GET /checklist/:itemId/progress — progress comments for an item ──────────
+router.get('/checklist/:itemId/progress', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    // Verify item belongs to a project assigned to this vendor
+    const check = await pool.query(
+      `SELECT fci.id FROM franchise_checklist_items fci
+       JOIN franchise_projects fp ON fp.id = fci.project_id
+       WHERE fci.id = $1 AND fp.franchise_vendor_id = $2 AND fp.deleted_at IS NULL`,
+      [req.params.itemId, vendorId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
+
+    const r = await pool.query(
+      `SELECT id, comment, by_name, by_role, status_snapshot, pct_complete, created_at
+       FROM franchise_item_progress
+       WHERE item_id = $1 ORDER BY created_at ASC`,
+      [req.params.itemId]
+    );
+    return res.json(r.rows);
+  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /checklist/:itemId/progress — vendor adds a progress comment ────────
+router.post('/checklist/:itemId/progress', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const { comment, pct_complete } = req.body;
+    if (!comment?.trim()) return res.status(400).json({ error: 'comment is required' });
+
+    const check = await pool.query(
+      `SELECT fci.id, fci.status, fv.name AS vendor_name, fci.project_id
+       FROM franchise_checklist_items fci
+       JOIN franchise_projects fp ON fp.id = fci.project_id
+       JOIN franchise_vendors fv ON fv.id = $2
+       WHERE fci.id = $1 AND fp.franchise_vendor_id = $2 AND fci.assigned_to_vendor = true AND fp.deleted_at IS NULL`,
+      [req.params.itemId, vendorId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
+
+    const { project_id, status, vendor_name } = check.rows[0];
+
+    if (typeof pct_complete === 'number') {
+      await pool.query(
+        `UPDATE franchise_checklist_items SET pct_complete = $1, updated_at = now() WHERE id = $2`,
+        [Math.max(0, Math.min(100, pct_complete)), req.params.itemId]
+      );
+    }
+
+    const r = await pool.query(
+      `INSERT INTO franchise_item_progress
+         (item_id, project_id, comment, by_vendor_id, by_name, by_role, status_snapshot, pct_complete)
+       VALUES ($1, $2, $3, $4, $5, 'vendor', $6, $7)
+       RETURNING *`,
+      [req.params.itemId, project_id, comment.trim(), vendorId, vendor_name,
+       status, typeof pct_complete === 'number' ? pct_complete : null]
+    );
+    return res.status(201).json(r.rows[0]);
+  } catch (err) { console.error('[vendor/progress POST]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── PATCH /checklist/:itemId/due-date — vendor updates the due date ──────────
+router.patch('/checklist/:itemId/due-date', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const { due_date } = req.body;
+    if (!due_date) return res.status(400).json({ error: 'due_date is required' });
+
+    const check = await pool.query(
+      `SELECT fci.id FROM franchise_checklist_items fci
+       JOIN franchise_projects fp ON fp.id = fci.project_id
+       WHERE fci.id = $1 AND fp.franchise_vendor_id = $2 AND fci.assigned_to_vendor = true AND fp.deleted_at IS NULL`,
+      [req.params.itemId, vendorId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
+
+    const r = await pool.query(
+      `UPDATE franchise_checklist_items SET due_date = $1, updated_at = now() WHERE id = $2 RETURNING id, due_date`,
+      [due_date, req.params.itemId]
+    );
+    return res.json(r.rows[0]);
+  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+});
+
 export default router;

@@ -529,4 +529,72 @@ router.get('/projects/:id/activity', async (req: Request, res: Response) => {
   } catch (err) { console.error('[activity GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── Progress comments per checklist item ─────────────────────────────────────
+
+// GET /projects/:projectId/checklist/:itemId/progress
+router.get('/projects/:projectId/checklist/:itemId/progress', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+    const { projectId, itemId } = req.params;
+    const r = await pool.query(
+      `SELECT p.*, u.name AS user_name
+       FROM franchise_item_progress p
+       LEFT JOIN users u ON u.id = p.by_user_id
+       WHERE p.item_id = $1 AND p.project_id = $2
+       ORDER BY p.created_at ASC`,
+      [itemId, projectId]
+    );
+    return res.json(r.rows);
+  } catch (err) {
+    console.error('[checklist progress GET]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /projects/:projectId/checklist/:itemId/progress — add a progress comment
+router.post('/projects/:projectId/checklist/:itemId/progress', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+    const { projectId, itemId } = req.params;
+    const { user_id } = req.user!;
+    const { comment, pct_complete } = req.body;
+    if (!comment?.trim()) return res.status(400).json({ error: 'comment is required' });
+
+    // Verify item belongs to this franchise's project
+    const check = await pool.query(
+      `SELECT fci.id, fci.status FROM franchise_checklist_items fci
+       JOIN franchise_projects fp ON fp.id = fci.project_id
+       WHERE fci.id = $1 AND fp.id = $2 AND fp.franchise_id = $3 AND fp.deleted_at IS NULL`,
+      [itemId, projectId, franchiseId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
+
+    const userRow = await pool.query('SELECT name FROM users WHERE id = $1', [user_id]);
+    const byName = userRow.rows[0]?.name || 'Franchisor';
+
+    // Update pct_complete on the item if provided
+    if (typeof pct_complete === 'number') {
+      await pool.query(
+        `UPDATE franchise_checklist_items SET pct_complete = $1, updated_at = now() WHERE id = $2`,
+        [Math.max(0, Math.min(100, pct_complete)), itemId]
+      );
+    }
+
+    const r = await pool.query(
+      `INSERT INTO franchise_item_progress
+         (item_id, project_id, comment, by_user_id, by_name, by_role, status_snapshot, pct_complete)
+       VALUES ($1, $2, $3, $4, $5, 'franchisor', $6, $7)
+       RETURNING *`,
+      [itemId, projectId, comment.trim(), user_id, byName,
+       check.rows[0].status, typeof pct_complete === 'number' ? pct_complete : null]
+    );
+    return res.status(201).json(r.rows[0]);
+  } catch (err) {
+    console.error('[checklist progress POST]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;
