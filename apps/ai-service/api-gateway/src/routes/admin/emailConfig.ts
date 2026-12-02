@@ -177,4 +177,43 @@ router.get('/stats', async (req: Request, res: Response) => {
   }
 });
 
+// ── GET /pending — parents and teachers with no email ─────────────────────────
+router.get('/pending', async (req: Request, res: Response) => {
+  try {
+    const { school_id } = req.user!;
+    const type = req.query.type as string; // 'parents' | 'teachers'
+
+    if (type === 'teachers') {
+      const r = await pool.query(
+        `SELECT u.name, u.mobile, r.name AS role
+         FROM users u JOIN roles r ON r.id = u.role_id
+         WHERE u.school_id = $1 AND u.is_active = true
+           AND (u.email IS NULL OR u.email = '')
+           AND r.name IN ('teacher','class teacher','supporting teacher','Center Head','principal')
+         ORDER BY r.name, u.name`,
+        [school_id]
+      );
+      return res.json(r.rows);
+    }
+
+    // Parents (default)
+    const r = await pool.query(
+      `SELECT pu.name, pu.mobile,
+              STRING_AGG(DISTINCT s.name, ', ') AS children
+       FROM parent_users pu
+       JOIN parent_student_links psl ON psl.parent_id = pu.id
+       JOIN students s ON s.id = psl.student_id
+       WHERE pu.school_id = $1 AND pu.is_active = true
+         AND pu.email IS NULL AND pu.father_email IS NULL AND pu.mother_email IS NULL
+       GROUP BY pu.id, pu.name, pu.mobile
+       ORDER BY pu.name`,
+      [school_id]
+    );
+    return res.json(r.rows);
+  } catch (err) {
+    console.error('[email-config/pending]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;
