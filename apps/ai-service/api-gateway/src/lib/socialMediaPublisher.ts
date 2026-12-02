@@ -115,16 +115,20 @@ export async function publishPost(postId: string, schoolId: string): Promise<voi
     const caption = post.final_caption || post.ai_caption || post.raw_caption || '';
     const hashtags: string[] = post.hashtags || [];
 
-    // Reach-boosting hashtags — kept to exactly 10 so teacher tags + boost never exceed Instagram's 30-tag limit
+    // Brand + discovery hashtags — meaningful, school-specific, no spam tags.
+    // Kept to exactly 10 so teacher/AI tags + boost never exceed Instagram's 30-tag limit.
     const BOOST_TAGS = [
-      '#yippppppp', '#fyp', '#foryoupage', '#viral', '#trending',
-      '#preschool', '#earlylearning', '#kidsofinstagram', '#silveroakjuniors', '#oakitai',
+      '#silveroakjuniors', '#silveroakjuniorsseegehalli', '#seegehalli', '#fyp', '#preschool',
+      '#earlylearning', '#kindergarten', '#playbasedlearning', '#preschoolbangalore', '#kidsofinstagram',
     ];
 
-    // Merge teacher/AI hashtags with boost tags — no duplicates, cap total at 28 (safe under Instagram's 30 limit)
-    const teacherTags = hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`);
+    // Merge teacher/AI hashtags with boost tags — no duplicates, strip junk, cap total at 25
+    const JUNK_TAGS = ['#yippppppp', '#viral', '#trending', '#foryoupage', '#reels', '#followme', '#like4likes', '#likeforlikes'];
+    const teacherTags = hashtags
+      .map((h: string) => (h.startsWith('#') ? h : `#${h}`).toLowerCase())
+      .filter((h: string) => !JUNK_TAGS.includes(h));
     const allTags = [...teacherTags, ...BOOST_TAGS];
-    const dedupedTags = [...new Map(allTags.map(t => [t.toLowerCase(), t])).values()].slice(0, 28);
+    const dedupedTags = [...new Map(allTags.map(t => [t.toLowerCase(), t])).values()].slice(0, 25);
 
     const fullCaption = dedupedTags.length
       ? `${caption}\n\n${dedupedTags.join(' ')}`
@@ -282,12 +286,15 @@ export async function retryFailedPlatforms(postId: string, schoolId: string): Pr
     const caption = post.final_caption || post.ai_caption || post.raw_caption || '';
     const hashtags: string[] = post.hashtags || [];
     const BOOST_TAGS = [
-      '#yippppppp', '#fyp', '#foryoupage', '#viral', '#trending',
-      '#preschool', '#earlylearning', '#kidsofinstagram', '#silveroakjuniors', '#oakitai',
+      '#silveroakjuniors', '#silveroakjuniorsseegehalli', '#seegehalli', '#fyp', '#preschool',
+      '#earlylearning', '#kindergarten', '#playbasedlearning', '#preschoolbangalore', '#kidsofinstagram',
     ];
-    const teacherTags = hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`);
+    const JUNK_TAGS = ['#yippppppp', '#viral', '#trending', '#foryoupage', '#reels', '#followme', '#like4likes', '#likeforlikes'];
+    const teacherTags = hashtags
+      .map((h: string) => (h.startsWith('#') ? h : `#${h}`).toLowerCase())
+      .filter((h: string) => !JUNK_TAGS.includes(h));
     const allTags = [...teacherTags, ...BOOST_TAGS];
-    const dedupedTags = [...new Map(allTags.map(t => [t.toLowerCase(), t])).values()].slice(0, 28);
+    const dedupedTags = [...new Map(allTags.map(t => [t.toLowerCase(), t])).values()].slice(0, 25);
     const fullCaption = dedupedTags.length ? `${caption}\n\n${dedupedTags.join(' ')}` : caption;
 
     const results: PublishResult[] = await Promise.all(

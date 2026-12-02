@@ -1,10 +1,13 @@
 /**
  * Admin Email Notification Configuration (per school)
  *
- * GET  /api/v1/admin/email-config        — current config (password masked)
- * PUT  /api/v1/admin/email-config        — save config (password AES-encrypted)
- * POST /api/v1/admin/email-config/test   — send a test email
- * GET  /api/v1/admin/email-config/stats  — today's send budget usage
+ * GET  /api/v1/admin/email-config              — current config (password masked)
+ * PUT  /api/v1/admin/email-config              — save config (password AES-encrypted)
+ * POST /api/v1/admin/email-config/test         — send a test email
+ * GET  /api/v1/admin/email-config/stats        — today's send budget usage
+ * GET  /api/v1/admin/email-config/pending      — parents/teachers without email
+ * POST /api/v1/admin/email-config/send-absence — manually send absence digest
+ * POST /api/v1/admin/email-config/send-summary — manually send daily class summary
  */
 
 import { Router, Request, Response } from 'express';
@@ -25,7 +28,7 @@ router.get('/', async (req: Request, res: Response) => {
     const { school_id } = req.user!;
     await pool.query(`INSERT INTO school_settings (school_id) VALUES ($1) ON CONFLICT DO NOTHING`, [school_id]);
     const r = await pool.query(
-      `SELECT email_notifications_enabled,
+      `SELECT email_notifications_enabled, email_auto_send,
               notification_email, notification_smtp_host, notification_smtp_port,
               notification_smtp_secure, notification_smtp_user,
               (notification_smtp_pass IS NOT NULL AND notification_smtp_pass != '') AS has_password
@@ -44,7 +47,7 @@ router.put('/', async (req: Request, res: Response) => {
   try {
     const { school_id } = req.user!;
     const {
-      email_notifications_enabled,
+      email_notifications_enabled, email_auto_send,
       notification_email, smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass,
     } = req.body;
 
@@ -53,28 +56,32 @@ router.put('/', async (req: Request, res: Response) => {
       await pool.query(
         `UPDATE school_settings SET
            email_notifications_enabled = COALESCE($1, email_notifications_enabled),
-           notification_email  = COALESCE($2, notification_email),
-           notification_smtp_host = COALESCE($3, notification_smtp_host),
-           notification_smtp_port = COALESCE($4, notification_smtp_port),
-           notification_smtp_secure = COALESCE($5, notification_smtp_secure),
-           notification_smtp_user = COALESCE($6, notification_smtp_user)
-         WHERE school_id = $7`,
-        [email_notifications_enabled ?? null, notification_email || null, smtp_host || null,
+           email_auto_send = COALESCE($2, email_auto_send),
+           notification_email  = COALESCE($3, notification_email),
+           notification_smtp_host = COALESCE($4, notification_smtp_host),
+           notification_smtp_port = COALESCE($5, notification_smtp_port),
+           notification_smtp_secure = COALESCE($6, notification_smtp_secure),
+           notification_smtp_user = COALESCE($7, notification_smtp_user)
+         WHERE school_id = $8`,
+        [email_notifications_enabled ?? null, email_auto_send ?? null,
+         notification_email || null, smtp_host || null,
          smtp_port || null, smtp_secure ?? null, smtp_user || null, school_id]
       );
     } else {
       await pool.query(
         `UPDATE school_settings SET
            email_notifications_enabled = COALESCE($1, email_notifications_enabled),
-           notification_email  = COALESCE($2, notification_email),
-           notification_smtp_host = COALESCE($3, notification_smtp_host),
-           notification_smtp_port = COALESCE($4, notification_smtp_port),
-           notification_smtp_secure = COALESCE($5, notification_smtp_secure),
-           notification_smtp_user = COALESCE($6, notification_smtp_user),
-           notification_smtp_pass = CASE WHEN $7 IS NULL OR $7 = '' THEN notification_smtp_pass
-                                          ELSE $8 END
-         WHERE school_id = $9`,
-        [email_notifications_enabled ?? null, notification_email || null, smtp_host || null,
+           email_auto_send = COALESCE($2, email_auto_send),
+           notification_email  = COALESCE($3, notification_email),
+           notification_smtp_host = COALESCE($4, notification_smtp_host),
+           notification_smtp_port = COALESCE($5, notification_smtp_port),
+           notification_smtp_secure = COALESCE($6, notification_smtp_secure),
+           notification_smtp_user = COALESCE($7, notification_smtp_user),
+           notification_smtp_pass = CASE WHEN $8 IS NULL OR $8 = '' THEN notification_smtp_pass
+                                          ELSE $9 END
+         WHERE school_id = $10`,
+        [email_notifications_enabled ?? null, email_auto_send ?? null,
+         notification_email || null, smtp_host || null,
          smtp_port || null, smtp_secure ?? null, smtp_user || null, smtp_pass || null,
          smtp_pass ? encryptCredential(smtp_pass) : null, school_id]
       );
@@ -213,6 +220,298 @@ router.get('/pending', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[email-config/pending]', err);
     return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SHARED DATA GATHERING — used by both preview and send for each email type
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function gatherAbsenceData(schoolId: string, sectionId: string, date: string) {
+  // Absent students' parents (with emails)
+  const absentRows = await pool.query(
+    `SELECT DISTINCT pu.id AS parent_id, pu.email, st.name AS child_name
+     FROM attendance_records ar
+     JOIN students st ON st.id = ar.student_id
+     JOIN parent_student_links psl ON psl.student_id = st.id
+     JOIN parent_users pu ON pu.id = psl.parent_id
+     WHERE ar.section_id = $1 AND ar.attend_date = $2 AND ar.school_id = $3
+       AND ar.status = 'absent'
+       AND pu.is_active = true
+       AND pu.email IS NOT NULL AND pu.email_notifications_enabled = true`,
+    [sectionId, date, schoolId]
+  );
+
+  // Class name (note: sections has `label`, not `section_label`)
+  const cls = await pool.query(
+    `SELECT c.name AS class_name, s.label
+     FROM sections s JOIN classes c ON c.id = s.class_id WHERE s.id = $1`,
+    [sectionId]
+  );
+  const className = cls.rows[0]
+    ? `${cls.rows[0].class_name} ${cls.rows[0].label || ''}`.trim() : 'Class';
+
+  // Topics covered that day (day_plans.chunk_ids is a uuid[])
+  const topics = await pool.query(
+    `SELECT DISTINCT cc.topic_label
+     FROM day_plans dp
+     JOIN curriculum_chunks cc ON cc.id = ANY(dp.chunk_ids)
+     WHERE dp.section_id = $1 AND dp.plan_date = $2`,
+    [sectionId, date]
+  );
+  const topicsCovered = topics.rows.map((t: any) => ({
+    subject: 'Classwork',
+    topic: t.topic_label || 'Daily activity',
+  }));
+
+  const helpTips = topicsCovered.length > 0
+    ? `You can help your child catch up by revising today's topics — "${topicsCovered.map((t: any) => t.topic).join('", "')}" — for 10-15 minutes at home.`
+    : 'A gentle conversation about their day will help them settle back in tomorrow.';
+
+  const parentEmails = [...new Set(absentRows.rows.map((r: any) => r.email))];
+  const parentIds = [...new Set(absentRows.rows.map((r: any) => r.parent_id))];
+  const absentChildNames = [...new Set(absentRows.rows.map((r: any) => r.child_name))];
+
+  return {
+    className, topicsCovered, helpTips,
+    absentChildNames, parentEmails, parentIds,
+    absentCount: absentRows.rows.length,
+  };
+}
+
+async function gatherSummaryData(schoolId: string, sectionId: string, date: string) {
+  // Topics from daily_completions on this date
+  const completion = await pool.query(
+    `SELECT covered_chunk_ids FROM daily_completions
+     WHERE section_id = $1 AND completion_date = $2 AND school_id = $3`,
+    [sectionId, date, schoolId]
+  );
+
+  const chunkIds: string[] = completion.rows[0]?.covered_chunk_ids || [];
+
+  const topics = chunkIds.length > 0 ? await pool.query(
+    `SELECT topic_label FROM curriculum_chunks WHERE id = ANY($1::uuid[])`,
+    [chunkIds]
+  ) : { rows: [] };
+
+  const topicsCovered = topics.rows.map((t: any) => ({
+    subject: 'Classwork',
+    topic: t.topic_label || 'Activity completed',
+  }));
+
+  // Homework for the section that day (free text; homework_date is a timestamp)
+  const hw = await pool.query(
+    `SELECT formatted_text, raw_text FROM teacher_homework
+     WHERE section_id = $1 AND homework_date::date = $2::date
+     ORDER BY created_at DESC`,
+    [sectionId, date]
+  );
+  const homeworkItems = hw.rows.map((h: any) => ({
+    subject: 'Homework',
+    description: (h.formatted_text || h.raw_text || '').slice(0, 400),
+  }));
+
+  // Class name (sections has `label`, not `section_label`)
+  const classInfo = await pool.query(
+    `SELECT c.name AS class_name, s.label
+     FROM sections s JOIN classes c ON c.id = s.class_id WHERE s.id = $1`,
+    [sectionId]
+  );
+  const className = classInfo.rows[0]
+    ? `${classInfo.rows[0].class_name} ${classInfo.rows[0].label || ''}`.trim() : 'Class';
+
+  // All parents with emails in this section
+  const parents = await pool.query(
+    `SELECT DISTINCT pu.id AS parent_id, pu.email, pu.father_email, pu.mother_email, pu.name AS parent_name
+     FROM students st
+     JOIN parent_student_links psl ON psl.student_id = st.id
+     JOIN parent_users pu ON pu.id = psl.parent_id
+     WHERE st.section_id = $1 AND st.school_id = $2
+       AND pu.is_active = true AND pu.email_notifications_enabled = true
+       AND (pu.email IS NOT NULL OR pu.father_email IS NOT NULL OR pu.mother_email IS NOT NULL)`,
+    [sectionId, schoolId]
+  );
+
+  const emailSet = new Set<string>();
+  const idSet = new Set<string>();
+  const recipients: { name: string; emails: string[] }[] = [];
+  for (const row of parents.rows) {
+    const emails: string[] = [];
+    if (row.email) { emailSet.add(row.email); emails.push(row.email); }
+    if (row.father_email) { emailSet.add(row.father_email); emails.push(row.father_email); }
+    if (row.mother_email) { emailSet.add(row.mother_email); emails.push(row.mother_email); }
+    idSet.add(row.parent_id);
+    recipients.push({ name: row.parent_name, emails });
+  }
+
+  return {
+    className, topicsCovered, homeworkItems,
+    parentEmails: [...emailSet], parentIds: [...idSet], recipients,
+  };
+}
+
+// ── GET /preview — render email HTML without sending ─────────────────────────
+router.get('/preview', async (req: Request, res: Response) => {
+  try {
+    const { school_id } = req.user!;
+    const type = req.query.type as string;       // 'absence' | 'summary'
+    const date = req.query.date as string;
+    const section_id = req.query.section_id as string;
+
+    if (!['absence', 'summary'].includes(type || '')) {
+      return res.status(400).json({ error: 'type must be absence or summary' });
+    }
+    if (!date || !section_id) return res.status(400).json({ error: 'date and section_id are required' });
+
+    const { renderAbsenceDigest, renderDailySummary, getSchoolName } = await import('../../lib/schoolMailer');
+    const schoolName = await getSchoolName(school_id);
+
+    if (type === 'absence') {
+      const data = await gatherAbsenceData(school_id, section_id, date);
+      if (data.parentEmails.length === 0) {
+        return res.json({
+          className: data.className, recipient_count: 0, subject: '', html: '',
+          note: 'No absent children with registered parent emails for this date — nothing would be sent.',
+        });
+      }
+      const rendered = renderAbsenceDigest({
+        schoolName, className: data.className, date,
+        absentChildNames: data.absentChildNames,
+        topicsCovered: data.topicsCovered, helpTips: data.helpTips,
+      });
+      return res.json({
+        type, className: data.className, date,
+        recipient_count: data.parentEmails.length,
+        emails: data.parentEmails,
+        absent_children: data.absentChildNames,
+        subject: rendered.subject, html: rendered.html,
+      });
+    }
+
+    // summary
+    const data = await gatherSummaryData(school_id, section_id, date);
+    if (data.parentEmails.length === 0) {
+      return res.json({
+        className: data.className, recipient_count: 0, subject: '', html: '',
+        note: 'No parents with registered emails in this section — nothing would be sent.',
+      });
+    }
+    const rendered = renderDailySummary({
+      schoolName, className: data.className, date,
+      topicsCovered: data.topicsCovered, homeworkItems: data.homeworkItems,
+    });
+    return res.json({
+      type, className: data.className, date,
+      recipient_count: data.parentEmails.length,
+      emails: data.parentEmails,
+      recipients: data.recipients,
+      subject: rendered.subject, html: rendered.html,
+    });
+  } catch (err: any) {
+    console.error('[email-config preview]', err);
+    return res.status(500).json({ error: err.message || 'Failed to build preview' });
+  }
+});
+
+// ── GET /registered — parents/teachers WITH email (stats drill-down) ─────────
+router.get('/registered', async (req: Request, res: Response) => {
+  try {
+    const { school_id } = req.user!;
+    const type = req.query.type as string; // 'parents' | 'teachers'
+
+    if (type === 'teachers') {
+      const r = await pool.query(
+        `SELECT u.name, u.mobile, u.email, r.name AS role
+         FROM users u JOIN roles r ON r.id = u.role_id
+         WHERE u.school_id = $1 AND u.is_active = true
+           AND u.email IS NOT NULL AND u.email != ''
+           AND r.name IN ('teacher','class teacher','supporting teacher','Center Head','principal')
+         ORDER BY r.name, u.name`,
+        [school_id]
+      );
+      return res.json(r.rows);
+    }
+
+    // Parents with email (any of primary/father/mother)
+    const r = await pool.query(
+      `SELECT pu.name, pu.mobile,
+              COALESCE(pu.email, pu.father_email, pu.mother_email) AS email,
+              pu.father_email, pu.mother_email,
+              STRING_AGG(DISTINCT s.name, ', ') AS children
+       FROM parent_users pu
+       JOIN parent_student_links psl ON psl.parent_id = pu.id
+       JOIN students s ON s.id = psl.student_id
+       WHERE pu.school_id = $1 AND pu.is_active = true
+         AND (pu.email IS NOT NULL OR pu.father_email IS NOT NULL OR pu.mother_email IS NOT NULL)
+       GROUP BY pu.id, pu.name, pu.mobile, pu.email, pu.father_email, pu.mother_email
+       ORDER BY pu.name`,
+      [school_id]
+    );
+    return res.json(r.rows);
+  } catch (err) {
+    console.error('[email-config/registered]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /send-absence — manually trigger absence digest for a date/section ──
+router.post('/send-absence', async (req: Request, res: Response) => {
+  try {
+    const { school_id } = req.user!;
+    const { date, section_id } = req.body;
+    if (!date || !section_id) return res.status(400).json({ error: 'date and section_id are required' });
+
+    const data = await gatherAbsenceData(school_id, section_id, date);
+
+    if (data.parentEmails.length === 0) {
+      return res.json({ success: true, message: 'No absent children with registered emails — nothing to send' });
+    }
+
+    const { sendClassAbsenceDigest } = await import('../../lib/schoolMailer');
+    await sendClassAbsenceDigest({
+      schoolId: school_id, className: data.className, date,
+      absentChildNames: data.absentChildNames,
+      parentEmails: data.parentEmails, parentIds: data.parentIds,
+      topicsCovered: data.topicsCovered, helpTips: data.helpTips,
+    });
+
+    return res.json({
+      success: true,
+      message: `Absence digest sent for ${data.className} on ${date} to ${data.parentEmails.length} email address(es)`,
+    });
+  } catch (err: any) {
+    console.error('[send-absence]', err);
+    return res.status(500).json({ error: err.message || 'Failed to send absence digest' });
+  }
+});
+
+// ── POST /send-summary — manually trigger daily class summary for a date/section ──
+router.post('/send-summary', async (req: Request, res: Response) => {
+  try {
+    const { school_id } = req.user!;
+    const { date, section_id } = req.body;
+    if (!date || !section_id) return res.status(400).json({ error: 'date and section_id are required' });
+
+    const data = await gatherSummaryData(school_id, section_id, date);
+
+    if (data.parentEmails.length === 0) {
+      return res.json({ success: true, message: 'No parents with registered emails in this section' });
+    }
+
+    const { sendClassDailySummary } = await import('../../lib/schoolMailer');
+    await sendClassDailySummary({
+      schoolId: school_id, className: data.className, date,
+      topicsCovered: data.topicsCovered, homeworkItems: data.homeworkItems,
+      parentEmails: data.parentEmails, parentIds: data.parentIds,
+    });
+
+    return res.json({
+      success: true,
+      message: `Daily summary sent for ${data.className} on ${date} to ${data.parentEmails.length} email address(es)`,
+    });
+  } catch (err: any) {
+    console.error('[send-summary]', err);
+    return res.status(500).json({ error: err.message || 'Failed to send daily summary' });
   }
 });
 

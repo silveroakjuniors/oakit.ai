@@ -38,6 +38,8 @@ import {
   Share2,
   MessageSquare,
   Mail,
+  Send,
+  FileSpreadsheet,
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
@@ -101,16 +103,20 @@ const navItems: NavItem[] = [
   { href: '/admin/hr',               label: 'HR',               icon: Briefcase,       group: 'system' },
   { href: '/admin/setup',            label: 'Setup Wizard',     icon: Compass,         group: 'system' },
   { href: '/admin/settings',         label: 'Settings',         icon: Settings,        group: 'system' },
-  { href: '/admin/social-media',     label: 'Social Media',     icon: Share2,          group: 'system' },
-  { href: '/admin/whatsapp',         label: 'WhatsApp',         icon: MessageSquare,   group: 'system' },
-  { href: '/admin/email-config',     label: 'Email Notifications', icon: Mail,           group: 'system' },
+  { href: '/admin/communication/send-email',  label: 'Send Email',    icon: Send,            group: 'communication' },
+  { href: '/admin/communication/circulars',   label: 'Circulars',     icon: FileSpreadsheet, group: 'communication' },
+  { href: '/admin/social-media',     label: 'Social Media',     icon: Share2,          group: 'communication' },
+  { href: '/admin/whatsapp',         label: 'WhatsApp',         icon: MessageSquare,   group: 'communication' },
+  { href: '/admin/email-config',     label: 'Email Settings',   icon: Mail,            group: 'communication' },
 ];
 
 const NAV_GROUPS = [
   { key: 'main',     label: null },
   { key: 'school',   label: 'School' },
   { key: 'content',  label: 'Content' },
-  { key: 'finance',  label: 'Finance' },
+  { key: 'communication', label: 'Communication' },
+
+  { key: 'finance',      label: 'Finance' },
   { key: 'insights', label: 'Insights' },
   { key: 'system',   label: 'System' },
 ];
@@ -142,6 +148,7 @@ function SidebarContent({ pathname, permissions, onClose }: { pathname: string; 
 
   // Group icons
   const GROUP_ICONS: Record<string, LucideIcon> = {
+    communication: Send,
     school:   School,
     content:  BookOpen,
     finance:  DollarSign,

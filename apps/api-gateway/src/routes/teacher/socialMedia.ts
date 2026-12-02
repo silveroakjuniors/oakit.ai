@@ -165,12 +165,13 @@ CAPTION RULES:
 - Every caption must sound different — do not reuse phrases from previous outputs
 
 HASHTAG RULES — CRITICAL:
-- Generate EXACTLY 20 hashtags
-- Always include these exact tags: #yippppppp #fyp #foryoupage #viral #reels
-- Include 5 high-reach education tags: #preschool #earlylearning #kindergarten #kidsofinstagram #montessori
-- Include 5 niche school tags: #silveroakjuniors #oakitai #schoollife #teachersofinstagram #classroom
-- Fill remaining 5 with content-specific tags based on the teacher's notes (e.g. #artclass, #sportsday, #mathisfun)
-- All 20 must be unique and relevant — no filler
+- Generate EXACTLY 15 hashtags, all lowercase, no duplicates
+- ALWAYS include these 4 brand tags exactly: #silveroakjuniors #silveroakjuniorsseegehalli #seegehalli #fyp
+- Include these 6 education/audience tags: #preschool #earlylearning #kindergarten #playbasedlearning #preschoolindia #kidsofinstagram
+- Include these 2 local tags: #bangalore #seegehallibangalore
+- Fill the remaining 3 with content-specific tags based on the teacher's notes (e.g. #artclass, #sportsday, #sensoryplay)
+- Do NOT use generic spam tags like #viral #trending #foryoupage #followme #like4likes
+- Every tag must be meaningful and relevant to a preschool audience
 
 CAPTION LENGTH CHECK: The combined caption + all hashtags joined by spaces must be under 2000 characters. Trim the caption if needed.
 
@@ -194,13 +195,20 @@ Respond ONLY with valid JSON — no explanation, no markdown, just the JSON obje
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]);
         caption = (parsed.caption || '').substring(0, 220);
-        // Enforce 20-tag cap and ensure #yippppppp is always present
+        // Enforce tag cap and ensure the brand tags are always present
         let tags: string[] = Array.isArray(parsed.hashtags)
-          ? parsed.hashtags.map((t: string) => t.startsWith('#') ? t : '#' + t)
+          ? parsed.hashtags.map((t: string) => t.startsWith('#') ? t : '#' + t.toLowerCase())
           : [];
-        if (!tags.some(t => t.toLowerCase() === '#yippppppp')) tags.unshift('#yippppppp');
-        // Deduplicate and cap at 20
-        tags = [...new Map(tags.map(t => [t.toLowerCase(), t])).values()].slice(0, 20);
+        // Brand tags — must always be included
+        const BRAND_TAGS = ['#silveroakjuniors', '#silveroakjuniorsseegehalli', '#seegehalli', '#fyp'];
+        for (const bt of BRAND_TAGS) {
+          if (!tags.some(t => t.toLowerCase() === bt)) tags.unshift(bt);
+        }
+        // Strip junk/spam tags entirely
+        const JUNK = ['#yippppppp', '#viral', '#trending', '#foryoupage', '#reels', '#followme', '#like4likes', '#likeforlikes'];
+        tags = tags.filter(t => !JUNK.includes(t.toLowerCase()));
+        // Deduplicate and cap at 15
+        tags = [...new Map(tags.map(t => [t.toLowerCase(), t.toLowerCase()])).values()].slice(0, 15);
         hashtags = tags;
       }
     } catch {

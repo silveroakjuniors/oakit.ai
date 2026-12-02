@@ -148,44 +148,51 @@ router.post('/', async (req: Request, res: Response) => {
       } catch { /* non-critical */ }
     }
 
-    // ── Fire-and-forget: ONE daily summary email per class, all parents BCC'd ──
+    // ── Fire-and-forget: ONE daily summary email per class (only if admin enabled auto-send) ──
     if (covered_chunk_ids.length > 0) {
       setImmediate(async () => {
         try {
+          // Check if auto-send is enabled for this school (default: OFF)
+          const autoSendRow = await pool.query(
+            `SELECT email_notifications_enabled, email_auto_send FROM school_settings WHERE school_id = $1`,
+            [school_id]
+          );
+          const settings = autoSendRow.rows[0];
+          if (!settings?.email_notifications_enabled || !settings?.email_auto_send) return;
+
           const { sendClassDailySummary } = await import('../../lib/schoolMailer');
 
           // Topic details for covered chunks
           const topics = await pool.query(
-            `SELECT cc.subject, cc.topic_label
-             FROM curriculum_chunks cc
-             WHERE cc.id = ANY($1::uuid[])`,
+            `SELECT topic_label FROM curriculum_chunks WHERE id = ANY($1::uuid[])`,
             [covered_chunk_ids]
           );
           const topicsCovered = topics.rows.map((t: any) => ({
-            subject: t.subject || 'Classwork',
+            subject: 'Classwork',
             topic: t.topic_label || 'Activity completed',
           }));
 
           // Class name
           const classInfo = await pool.query(
-            `SELECT c.name AS class_name, s.section_label
+            `SELECT c.name AS class_name, s.label
              FROM sections s JOIN classes c ON c.id = s.class_id
              WHERE s.id = $1`,
             [section_id]
           );
           const className = classInfo.rows[0]
-            ? `${classInfo.rows[0].class_name} ${classInfo.rows[0].section_label || ''}`.trim()
+            ? `${classInfo.rows[0].class_name} ${classInfo.rows[0].label || ''}`.trim()
             : 'Class';
 
-          // Today's homework for the section
+          // Today's homework for the section (free text; homework_date is a timestamp)
           const hw = await pool.query(
-            `SELECT topic_label, formatted_text FROM teacher_homework
-             WHERE section_id = $1 AND homework_date = $2 AND chunk_id IS NOT NULL`,
+            `SELECT formatted_text, raw_text FROM teacher_homework
+             WHERE section_id = $1 AND homework_date::date = $2::date
+             ORDER BY created_at DESC`,
             [section_id, date]
           );
           const homeworkItems = hw.rows.map((h: any) => ({
-            subject: h.topic_label || 'Homework',
-            description: (h.formatted_text || '').slice(0, 300),
+            subject: 'Homework',
+            description: (h.formatted_text || h.raw_text || '').slice(0, 400),
           }));
 
           // All parents with emails in this class (one BCC batch)

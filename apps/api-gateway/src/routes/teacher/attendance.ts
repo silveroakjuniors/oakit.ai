@@ -195,11 +195,19 @@ router.post('/today', async (req: Request, res: Response) => {
       );
     }
 
-    // ── Fire-and-forget: absence digest email to absent children's parents ────
+    // ── Fire-and-forget: absence digest email (only if admin enabled auto-send) ──
     const absentIds = records.filter((r: any) => r.status === 'absent').map((r: any) => r.student_id);
     if (absentIds.length > 0) {
       setImmediate(async () => {
         try {
+          // Check if auto-send is enabled for this school (default: OFF)
+          const autoSendRow = await pool.query(
+            `SELECT email_notifications_enabled, email_auto_send FROM school_settings WHERE school_id = $1`,
+            [school_id]
+          );
+          const settings = autoSendRow.rows[0];
+          if (!settings?.email_notifications_enabled || !settings?.email_auto_send) return;
+
           const { sendClassAbsenceDigest } = await import('../../lib/schoolMailer');
 
           // Absent children + their parents' emails
@@ -217,23 +225,23 @@ router.post('/today', async (req: Request, res: Response) => {
 
           // Class name
           const cls = await pool.query(
-            `SELECT c.name AS class_name, s.section_label
+            `SELECT c.name AS class_name, s.label
              FROM sections s JOIN classes c ON c.id = s.class_id WHERE s.id = $1`,
             [section_id]
           );
           const className = cls.rows[0]
-            ? `${cls.rows[0].class_name} ${cls.rows[0].section_label || ''}`.trim() : 'Class';
+            ? `${cls.rows[0].class_name} ${cls.rows[0].label || ''}`.trim() : 'Class';
 
           // What was covered today in this class (from day plans)
           const topics = await pool.query(
-            `SELECT DISTINCT cc.subject, cc.topic_label
+            `SELECT DISTINCT cc.topic_label
              FROM day_plans dp
-             JOIN curriculum_chunks cc ON cc.id = dp.chunk_id
+             JOIN curriculum_chunks cc ON cc.id = ANY(dp.chunk_ids)
              WHERE dp.section_id = $1 AND dp.plan_date = $2`,
             [section_id, today]
           );
           const topicsCovered = topics.rows.map((t: any) => ({
-            subject: t.subject || 'Classwork',
+            subject: 'Classwork',
             topic: t.topic_label || 'Daily activity',
           }));
 

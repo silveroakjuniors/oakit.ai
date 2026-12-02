@@ -22,6 +22,8 @@ import adminAuditRouter from './routes/admin/audit';
 import timeMachineRouter from './routes/admin/timeMachine';
 import adminGoogleDriveRouter from './routes/admin/googleDrive';
 import adminEmailConfigRouter from './routes/admin/emailConfig';
+import adminCommunicationRouter from './routes/admin/communication';
+import sharedCircularsRouter from './routes/shared/circulars';
 import teacherPlansRouter from './routes/teacher/plans';
 import teacherCoverageRouter from './routes/teacher/coverage';
 import teacherAttendanceRouter from './routes/teacher/attendance';
@@ -302,6 +304,10 @@ app.use('/api/v1/admin/audit', adminAuditRouter);
 app.use('/api/v1/admin/time-machine', timeMachineRouter);
 app.use('/api/v1/admin/google-drive', adminGoogleDriveRouter);
 app.use('/api/v1/admin/email-config', adminEmailConfigRouter);
+app.use('/api/v1/admin/communication', adminCommunicationRouter);
+
+// Shared — circulars (teacher + parent read view)
+app.use('/api/v1/circulars', sharedCircularsRouter);
 
 // Teacher
 app.use('/api/v1/teacher/plan', teacherPlansRouter);

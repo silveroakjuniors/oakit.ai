@@ -214,17 +214,14 @@ function topicsTable(topics: { subject: string; topic: string; notes?: string }[
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// 1. ABSENCE DIGEST — one email per class, all absent children's parents BCC'd
+// RENDERERS — build subject + html without sending (used by preview and send)
 // ═══════════════════════════════════════════════════════════════════════════════
-export async function sendClassAbsenceDigest(opts: {
-  schoolId: string; className: string; date: string;
-  absentChildNames: string[]; parentEmails: string[]; parentIds: string[];
-  topicsCovered: { subject: string; topic: string }[];
-  helpTips: string;
-}): Promise<void> {
-  const cfg = await getSchoolSmtp(opts.schoolId);
-  if (!cfg.enabled || !cfg.smtp || opts.parentEmails.length === 0) return;
 
+export function renderAbsenceDigest(opts: {
+  schoolName: string; className: string; date: string;
+  absentChildNames: string[]; topicsCovered: { subject: string; topic: string }[];
+  helpTips: string;
+}): { subject: string; html: string } {
   const body = `
     <h2 style="margin:0 0 6px;font-size:19px;color:#111827;font-weight:900">Your ward was absent today</h2>
     <p style="margin:0 0 22px;font-size:13px;color:#6B7280">${dateLabel(opts.date)} &bull; Class <strong>${opts.className}</strong></p>
@@ -254,28 +251,17 @@ export async function sendClassAbsenceDigest(opts: {
     </div>
   `;
 
-  await sendBatch({
-    schoolId: opts.schoolId, schoolName: cfg.schoolName, from: cfg.from, smtp: cfg.smtp,
-    bcc: opts.parentEmails, recipientIds: opts.parentIds,
-    subject: `Absence notice - ${opts.className} - ${new Date(opts.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} | ${cfg.schoolName}`,
-    html: wrap(cfg.schoolName, body),
-    eventType: 'attendance_absence',
-  });
+  return {
+    subject: `Absence notice - ${opts.className} - ${new Date(opts.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} | ${opts.schoolName}`,
+    html: wrap(opts.schoolName, body),
+  };
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// 2. DAILY CLASS SUMMARY — one email per class on completion, all parents BCC'd
-// ═══════════════════════════════════════════════════════════════════════════════
-export async function sendClassDailySummary(opts: {
-  schoolId: string; className: string; date: string;
+export function renderDailySummary(opts: {
+  schoolName: string; className: string; date: string;
   topicsCovered: { subject: string; topic: string }[];
   homeworkItems: { subject: string; description: string }[];
-  parentEmails: string[]; parentIds: string[];
-}): Promise<void> {
-  if (opts.parentEmails.length === 0) return;
-  const cfg = await getSchoolSmtp(opts.schoolId);
-  if (!cfg.enabled || !cfg.smtp) return;
-
+}): { subject: string; html: string } {
   const hwHtml = opts.homeworkItems.length > 0 ? `
     <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;padding:18px;margin-top:20px">
       <p style="margin:0 0 10px;font-size:11px;font-weight:700;color:#92400E;text-transform:uppercase;letter-spacing:0.5px">Today's Homework</p>
@@ -302,11 +288,67 @@ export async function sendClassDailySummary(opts: {
     </div>
   `;
 
+  return {
+    subject: `What we did today - ${opts.className} | ${opts.schoolName}`,
+    html: wrap(opts.schoolName, body),
+  };
+}
+
+// ── School display name (for previews) ───────────────────────────────────────
+export async function getSchoolName(schoolId: string): Promise<string> {
+  try {
+    const r = await pool.query('SELECT name FROM schools WHERE id = $1', [schoolId]);
+    return r.rows[0]?.name || 'School';
+  } catch { return 'School'; }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 1. ABSENCE DIGEST — one email per class, all absent children's parents BCC'd
+// ═══════════════════════════════════════════════════════════════════════════════
+export async function sendClassAbsenceDigest(opts: {
+  schoolId: string; className: string; date: string;
+  absentChildNames: string[]; parentEmails: string[]; parentIds: string[];
+  topicsCovered: { subject: string; topic: string }[];
+  helpTips: string;
+}): Promise<void> {
+  const cfg = await getSchoolSmtp(opts.schoolId);
+  if (!cfg.enabled || !cfg.smtp || opts.parentEmails.length === 0) return;
+
+  const rendered = renderAbsenceDigest({
+    schoolName: cfg.schoolName, className: opts.className, date: opts.date,
+    absentChildNames: opts.absentChildNames, topicsCovered: opts.topicsCovered, helpTips: opts.helpTips,
+  });
+
   await sendBatch({
     schoolId: opts.schoolId, schoolName: cfg.schoolName, from: cfg.from, smtp: cfg.smtp,
     bcc: opts.parentEmails, recipientIds: opts.parentIds,
-    subject: `What we did today - ${opts.className} | ${cfg.schoolName}`,
-    html: wrap(cfg.schoolName, body),
+    subject: rendered.subject, html: rendered.html,
+    eventType: 'attendance_absence',
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 2. DAILY CLASS SUMMARY — one email per class on completion, all parents BCC'd
+// ═══════════════════════════════════════════════════════════════════════════════
+export async function sendClassDailySummary(opts: {
+  schoolId: string; className: string; date: string;
+  topicsCovered: { subject: string; topic: string }[];
+  homeworkItems: { subject: string; description: string }[];
+  parentEmails: string[]; parentIds: string[];
+}): Promise<void> {
+  if (opts.parentEmails.length === 0) return;
+  const cfg = await getSchoolSmtp(opts.schoolId);
+  if (!cfg.enabled || !cfg.smtp) return;
+
+  const rendered = renderDailySummary({
+    schoolName: cfg.schoolName, className: opts.className, date: opts.date,
+    topicsCovered: opts.topicsCovered, homeworkItems: opts.homeworkItems,
+  });
+
+  await sendBatch({
+    schoolId: opts.schoolId, schoolName: cfg.schoolName, from: cfg.from, smtp: cfg.smtp,
+    bcc: opts.parentEmails, recipientIds: opts.parentIds,
+    subject: rendered.subject, html: rendered.html,
     eventType: 'daily_summary',
   });
 }
@@ -340,4 +382,58 @@ export async function sendAnnouncementBatch(opts: {
     recipientIds: opts.recipients.filter(r => r.type === 'parent').map(r => r.id),
   });
   console.log(`[schoolMailer] announcement "${opts.title}" delivered to ${sent} message batch(es), ${emails.length} recipients`);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 4. CUSTOM COMPOSED EMAIL — admin-written email with attachments
+// ═══════════════════════════════════════════════════════════════════════════════
+export async function sendCustomEmail(opts: {
+  schoolId: string;
+  subject: string;
+  html: string;
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  attachments?: { filename: string; path: string }[];
+}): Promise<{ sent: number; totalRecipients: number }> {
+  const cfg = await getSchoolSmtp(opts.schoolId);
+  const t = cfg.enabled && cfg.smtp ? getTransporter(cfg.smtp) : null;
+  if (!t) throw new Error('School email is not configured — save the mailbox settings first.');
+
+  const to = (opts.to || []).filter(Boolean);
+  const cc = (opts.cc || []).filter(Boolean);
+  const bcc = (opts.bcc || []).filter(Boolean);
+  const totalRecipients = to.length + cc.length + bcc.length;
+  if (totalRecipients === 0) throw new Error('No recipients selected');
+
+  // Hostinger: max 100 recipients per message. Split BCC into chunks.
+  const BCC_CHUNK = Math.max(1, 100 - to.length - cc.length);
+  const bccChunks: string[][] = [];
+  for (let i = 0; i < bcc.length; i += BCC_CHUNK) {
+    bccChunks.push(bcc.slice(i, i + BCC_CHUNK));
+  }
+  if (bccChunks.length === 0) bccChunks.push([]);
+
+  let sent = 0;
+  for (let i = 0; i < bccChunks.length; i++) {
+    if (await budgetRemaining(opts.schoolId) <= 0) {
+      throw new Error(`Daily send limit reached (100 messages). ${sent} message(s) were sent before the limit hit.`);
+    }
+    try {
+      await t.sendMail({
+        from: `"${cfg.schoolName}" <${cfg.from}>`,
+        to: i === 0 && to.length > 0 ? to : [cfg.from],   // first message carries the real To
+        cc: i === 0 && cc.length > 0 ? cc : undefined,
+        bcc: bccChunks[i],
+        subject: opts.subject,
+        html: opts.html,
+        attachments: opts.attachments,
+      });
+      sent++;
+      await budgetConsume(opts.schoolId);
+    } catch (err: any) {
+      throw new Error(`SMTP send failed: ${err.message}`);
+    }
+  }
+  return { sent, totalRecipients };
 }
