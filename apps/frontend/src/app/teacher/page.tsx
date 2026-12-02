@@ -12,6 +12,7 @@ import PendingWorkList from '@/components/ui/PendingWorkList';
 import PhotoSuggestions from '@/components/PhotoSuggestions';
 import OakitLogo from '@/components/OakitLogo';
 import EmailCaptureModal from '@/components/EmailCaptureModal';
+import CircularsPopup from '@/components/CircularsPopup';
 import { useSessionManager } from '@/hooks/useSessionManager';
 import ThemeToggle from '@/components/ThemeToggle';
 import InlineMicButton from '@/components/InlineMicButton';
@@ -25,7 +26,8 @@ import {
   CalendarDays, MessageCircle, HelpCircle, Flame, CheckCircle2,
   ChevronDown, ChevronUp, Send, Paperclip, BookOpen, Sparkles,
   LogOut, Clock, AlertCircle, ArrowRight, FileText, Users, Play, X, ClipboardList,
-  Heart, VolumeX, TrendingUp, RefreshCw, Download, PenLine, Wallet, Megaphone, Share2
+  Heart, VolumeX, TrendingUp, RefreshCw, Download, PenLine, Wallet, Megaphone, Share2,
+  FileSpreadsheet
 } from 'lucide-react';
 
 interface Chunk { id: string; topic_label: string; content: string; activity_ids: string[]; page_start: number; }
@@ -1057,6 +1059,7 @@ export default function TeacherPlanner() {
             { label: 'Class Performance', sub: 'Stats & insights', icon: TrendingUp, gradient: 'from-indigo-500 to-blue-600', hover: 'hover:border-indigo-200 hover:bg-indigo-50/40', path: '/teacher/class-performance' },
             { label: 'Attendance Trends', sub: 'Historical stats', icon: CalendarDays, gradient: 'from-emerald-500 to-teal-600', hover: 'hover:border-emerald-200 hover:bg-emerald-50/40', path: '/teacher/attendance-trends' },
             { label: 'Social Media', sub: 'Post school moments', icon: Share2, gradient: 'from-pink-500 to-rose-500', hover: 'hover:border-pink-200 hover:bg-pink-50/40', path: '/teacher/social-media' },
+            { label: 'Circulars', sub: 'School notices', icon: FileSpreadsheet, gradient: 'from-green-600 to-emerald-600', hover: 'hover:border-green-200 hover:bg-green-50/40', path: '/teacher/circulars' },
           ].map(({ label, sub, icon: Icon, gradient, hover, path }) => (
             <button key={path} onClick={() => router.push(path)}
               className={`flex items-center gap-3 p-3.5 bg-white border border-neutral-100 rounded-2xl transition-all shadow-sm group ${hover}`}>
@@ -1741,6 +1744,8 @@ export default function TeacherPlanner() {
       {showEmailCapture && (
         <EmailCaptureModal token={token} role='teacher' onClose={() => setShowEmailCapture(false)} />
       )}
+      {/* Circular acknowledgement popup — shows unread school circulars */}
+      <CircularsPopup />
       {/* -- Premium Header -- */}
       <header className="shrink-0 px-4 py-3 flex items-center justify-between relative overflow-hidden"
         style={{ background: 'linear-gradient(135deg, var(--brand-primary-dark) 0%, var(--brand-primary) 60%, var(--brand-primary-light) 100%)', boxShadow: '0 2px 16px rgba(31,122,90,0.30)' }}>

@@ -215,6 +215,32 @@ export default function SendEmailPage() {
   const totalRecipients = to.length + cc.length + bcc.length;
 
   // ── Recipient chip row for a field ──────────────────────────────────────────
+  // Multi-select state for the teacher picker
+  const [teacherSel, setTeacherSel] = useState<Set<string>>(new Set());
+
+  function toggleTeacherSel(id: string) {
+    setTeacherSel(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllTeachers() {
+    setTeacherSel(prev =>
+      prev.size === teachers.length ? new Set() : new Set(teachers.map(t => t.id))
+    );
+  }
+
+  function addSelectedTeachers(field: RecipientField) {
+    const emails = teachers.filter(t => teacherSel.has(t.id)).map(t => t.email);
+    if (emails.length === 0) return;
+    addEmails(field, emails);
+    setMsg(`Added ${emails.length} teacher email(s)`); setMsgType('ok');
+    setTeacherSel(new Set());
+    setShowTeacherPick(null);
+  }
+
   function ChipField({ field }: { field: RecipientField }) {
     const list = getters[field];
     return (
@@ -222,7 +248,7 @@ export default function SendEmailPage() {
         <label className='text-xs font-semibold text-gray-600 mb-1 flex items-center justify-between'>
           <span>{fieldLabels[field]} <span className='text-gray-400 font-normal'>({list.length})</span></span>
           <span className='flex gap-1'>
-            <button type='button' onClick={() => { setShowTeacherPick(showTeacherPick === field ? null : field); setShowClassPick(null); }}
+            <button type='button' onClick={() => { setShowTeacherPick(showTeacherPick === field ? null : field); setShowClassPick(null); setTeacherSel(new Set()); }}
               title='Add teachers'
               className='flex items-center gap-1 text-[10px] font-semibold text-primary hover:underline'>
               <UserPlus size={11}/> Teachers
@@ -235,39 +261,91 @@ export default function SendEmailPage() {
           </span>
         </label>
 
-        {/* Dropdown pickers */}
+        {/* Teacher multi-select picker */}
         {showTeacherPick === field && (
-          <div className='mb-2 border border-gray-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto'>
-            {teachers.length === 0 ? (
-              <p className='text-xs text-gray-400 p-3'>No teachers have registered an email yet</p>
-            ) : teachers.map(t => (
-              <button key={t.id} type='button'
-                onClick={() => { addEmails(field, [t.email]); setShowTeacherPick(null); }}
-                className='w-full flex items-center justify-between px-3 py-2 text-left hover:bg-gray-50 border-b border-gray-50 last:border-0'>
-                <span className='text-xs font-medium text-gray-800'>{t.name} <span className='text-gray-400 capitalize'>({t.role})</span></span>
-                <span className='text-[10px] text-gray-400'>{t.email}</span>
+          <div className='mb-2 border border-gray-200 rounded-xl overflow-hidden'>
+            <div className='flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-100'>
+              <button type='button' onClick={toggleAllTeachers}
+                className='flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline'>
+                <input type='checkbox' checked={teacherSel.size === teachers.length && teachers.length > 0}
+                  onChange={toggleAllTeachers} className='w-3 h-3 accent-primary'/>
+                Select all ({teachers.length})
               </button>
-            ))}
+              <span className='text-[10px] text-gray-400'>{teacherSel.size} selected</span>
+            </div>
+            <div className='max-h-44 overflow-y-auto'>
+              {teachers.length === 0 ? (
+                <p className='text-xs text-gray-400 p-3'>No teachers have registered an email yet</p>
+              ) : teachers.map(t => {
+                const on = teacherSel.has(t.id);
+                const alreadyAdded = list.includes(t.email);
+                return (
+                  <label key={t.id}
+                    className={`w-full flex items-center gap-2 px-3 py-2 cursor-pointer border-b border-gray-50 last:border-0
+                                ${alreadyAdded ? 'opacity-40 cursor-not-allowed' : on ? 'bg-primary/5' : 'hover:bg-gray-50'}`}>
+                    <input type='checkbox' checked={on} disabled={alreadyAdded}
+                      onChange={() => toggleTeacherSel(t.id)} className='w-3.5 h-3.5 accent-primary shrink-0'/>
+                    <span className='flex-1 flex items-center justify-between gap-2 min-w-0'>
+                      <span className='text-xs font-medium text-gray-800 truncate'>
+                        {t.name} <span className='text-gray-400 capitalize'>({t.role})</span>
+                      </span>
+                      <span className='text-[10px] text-gray-400 truncate shrink-0'>{alreadyAdded ? 'already added' : t.email}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className='flex items-center justify-between gap-2 px-3 py-2 bg-gray-50 border-t border-gray-100'>
+              <button type='button' onClick={() => { setShowTeacherPick(null); setTeacherSel(new Set()); }}
+                className='text-[11px] font-semibold text-gray-400 hover:text-gray-600'>
+                Cancel
+              </button>
+              <button type='button' onClick={() => addSelectedTeachers(field)} disabled={teacherSel.size === 0}
+                className='px-3 py-1.5 rounded-lg bg-primary text-white text-[11px] font-semibold disabled:opacity-40'>
+                Add {teacherSel.size} teacher{teacherSel.size !== 1 ? 's' : ''}
+              </button>
+            </div>
           </div>
         )}
+
+        {/* Class picker */}
         {showClassPick === field && (
-          <div className='mb-2 border border-gray-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto'>
-            {classes.map(c => (
-              <button key={c.section_id} type='button'
+          <div className='mb-2 border border-gray-200 rounded-xl overflow-hidden'>
+            <div className='flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-100'>
+              <p className='text-[11px] font-semibold text-gray-600'>Pick a class — adds all its parents' emails</p>
+              <button type='button'
                 onClick={() => {
-                  if (c.emails.length === 0) {
-                    setMsg(`No parents with registered emails in ${c.display}`); setMsgType('err');
-                    setShowClassPick(null); return;
+                  const allEmails = classes.flatMap(c => c.emails);
+                  if (allEmails.length === 0) {
+                    setMsg('No parents with registered emails in any class'); setMsgType('err');
+                    return;
                   }
-                  addEmails(field, c.emails);
-                  setMsg(`Added ${c.emails.length} parent email(s) from ${c.display}`); setMsgType('ok');
+                  addEmails(field, allEmails);
+                  setMsg(`Added ${allEmails.length} parent email(s) from all classes`); setMsgType('ok');
                   setShowClassPick(null);
                 }}
-                className='w-full flex items-center justify-between px-3 py-2 text-left hover:bg-gray-50 border-b border-gray-50 last:border-0'>
-                <span className='text-xs font-medium text-gray-800'>{c.display}</span>
-                <span className='text-[10px] text-gray-400'>{c.emails.length} parent email(s)</span>
+                className='text-[10px] font-semibold text-primary hover:underline'>
+                Add ALL parents
               </button>
-            ))}
+            </div>
+            <div className='max-h-44 overflow-y-auto'>
+              {classes.map(c => (
+                <button key={c.section_id} type='button'
+                  onClick={() => {
+                    if (c.emails.length === 0) {
+                      setMsg(`No parents with registered emails in ${c.display}`); setMsgType('err');
+                      return;
+                    }
+                    addEmails(field, c.emails);
+                    setMsg(`Added ${c.emails.length} parent email(s) from ${c.display}`); setMsgType('ok');
+                    setShowClassPick(null);
+                  }}
+                  className='w-full flex items-center justify-between px-3 py-2 text-left hover:bg-gray-50 border-b border-gray-50 last:border-0'>
+                  <span className='text-xs font-medium text-gray-800'>{c.display}</span>
+                  <span className='text-[10px] text-gray-400'>{c.emails.length} parent email(s)</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

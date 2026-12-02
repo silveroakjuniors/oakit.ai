@@ -10,7 +10,7 @@ interface Vendor {
 
 const CATEGORIES = [
   'uniform','furniture','stationery','technology','construction',
-  'marketing','legal','accounting','training','food','transport','other',
+  'marketing','legal','accounting','training','food','transport','consultancy','other',
 ];
 
 const CAT_COLOR: Record<string,string> = {
@@ -19,7 +19,8 @@ const CAT_COLOR: Record<string,string> = {
   marketing:'bg-pink-50 text-pink-700', legal:'bg-gray-100 text-gray-700',
   accounting:'bg-green-50 text-green-700', training:'bg-teal-50 text-teal-700',
   food:'bg-yellow-50 text-yellow-700', transport:'bg-indigo-50 text-indigo-700',
-  stationery:'bg-cyan-50 text-cyan-700', other:'bg-gray-100 text-gray-500',
+  stationery:'bg-cyan-50 text-cyan-700', consultancy:'bg-violet-50 text-violet-700',
+  other:'bg-gray-100 text-gray-500',
 };
 
 export default function VendorsPage() {

@@ -9,13 +9,15 @@ import {
  BarChart3, Target, Zap, CalendarDays, Apple, Smartphone,
  ClipboardList, CreditCard, FileBarChart, Star, ArrowRight, Heart, Download,
  X, Paperclip, Sun, Hand, Moon, Camera, Image as ImageIcon, Globe,
- Umbrella, Pencil, Activity, Megaphone, PartyPopper, FileText, GraduationCap
+ Umbrella, Pencil, Activity, Megaphone, PartyPopper, FileText, GraduationCap,
+ FileSpreadsheet
 } from 'lucide-react';
 import { API_BASE, apiGet, apiPost, apiDelete, apiPut } from '@/lib/api';
 import { getToken, getRole, clearToken, signOut } from '@/lib/auth';
 import OakitLogo from '@/components/OakitLogo';
 import ReportCardGenerator from '@/components/ReportCardGenerator';
 import FlashMessagePopup from '@/components/FlashMessagePopup';
+import CircularsPopup from '@/components/CircularsPopup';
 import { useSessionManager } from '@/hooks/useSessionManager';
 
 // --- Translation Settings type (needed by TranslationContext) -----------------
@@ -586,6 +588,8 @@ export default function ParentPage() {
  <TranslationContext.Provider value={translationContextValue}>
  {noteModal && <NoteModal note={noteModal} token={token} onClose={() => setNoteModal(null)} />}
  <FlashMessagePopup token={token} />
+ {/* Circular acknowledgement popup — shows unread school circulars on login */}
+ <CircularsPopup />
 
  {/* WhatsApp Opt-In prompt — shown when WhatsApp module enabled and parent hasn't opted in */}
  {waOptInModal && (
@@ -3996,17 +4000,18 @@ function SettingsTab({ token, emergencyContacts, notificationPrefs, calendarEven
  <div className="bg-white rounded-2xl p-4 border border-neutral-100 shadow-sm">
  <div className="flex flex-wrap gap-2">
  {[
+ { id: 'circulars', label: 'Circulars', icon: FileSpreadsheet, external: true },
  { id: 'profile', label: 'My Profile', icon: User },
  { id: 'emergency', label: t('Emergency Contacts'), icon: Shield },
  { id: 'notifications', label: t('Notifications'), icon: Bell },
  { id: 'calendar', label: t('Calendar Integration'), icon: CalendarDays },
  { id: 'translation', label: t('Translation Settings'), icon: Zap }
- ].map(({ id, label, icon: Icon }) => (
+ ].map(({ id, label, icon: Icon, external }) => (
  <button
  key={id}
- onClick={() => setActiveSection(id as any)}
+ onClick={() => external ? (window.location.href = '/parent/circulars') : setActiveSection(id as any)}
  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
- activeSection === id ? 'bg-emerald-100 text-emerald-700' : 'text-neutral-600 hover:bg-neutral-100'
+ (!external && activeSection === id) ? 'bg-emerald-100 text-emerald-700' : 'text-neutral-600 hover:bg-neutral-100'
  }`}
  >
  <Icon size={16} />
