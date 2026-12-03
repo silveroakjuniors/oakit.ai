@@ -603,7 +603,7 @@ export default function SendEmailPage() {
                     <p className='text-[10px] text-gray-400 uppercase tracking-wide font-bold mb-2'>
                       Email body (as parents will see it)
                     </p>
-                    <iframe srcDoc={quickPreview.html} title='Preview' sandbox=''
+                    <iframe srcDoc={quickPreview.html} title='Preview' sandbox='allow-popups allow-popups-to-escape-sandbox'
                       className='w-full h-[400px] border border-gray-200 rounded-xl bg-white'/>
                   </div>
                 </>
@@ -639,7 +639,7 @@ export default function SendEmailPage() {
               </button>
             </div>
             <div className='flex-1 overflow-y-auto p-4'>
-              <iframe srcDoc={previewHtml} title='Preview' sandbox=''
+              <iframe srcDoc={previewHtml} title='Preview' sandbox='allow-popups allow-popups-to-escape-sandbox'
                 className='w-full h-[500px] border border-gray-200 rounded-xl bg-white'/>
             </div>
             <div className='px-5 py-4 border-t border-gray-100 shrink-0 flex items-center justify-between'>

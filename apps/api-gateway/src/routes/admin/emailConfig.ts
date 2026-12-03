@@ -280,7 +280,7 @@ async function gatherAbsenceData(schoolId: string, sectionId: string, date: stri
 }
 
 async function gatherSummaryData(schoolId: string, sectionId: string, date: string) {
-  // Topics from daily_completions on this date
+  // Topics from daily_completions on this date — fetch both topic_label AND raw content
   const completion = await pool.query(
     `SELECT covered_chunk_ids FROM daily_completions
      WHERE section_id = $1 AND completion_date = $2 AND school_id = $3`,
@@ -289,8 +289,9 @@ async function gatherSummaryData(schoolId: string, sectionId: string, date: stri
 
   const chunkIds: string[] = completion.rows[0]?.covered_chunk_ids || [];
 
+  // Fetch both topic_label and content so we can parse real subject names
   const topics = chunkIds.length > 0 ? await pool.query(
-    `SELECT topic_label FROM curriculum_chunks WHERE id = ANY($1::uuid[])`,
+    `SELECT topic_label, content FROM curriculum_chunks WHERE id = ANY($1::uuid[])`,
     [chunkIds]
   ) : { rows: [] };
 
@@ -298,6 +299,8 @@ async function gatherSummaryData(schoolId: string, sectionId: string, date: stri
     subject: 'Classwork',
     topic: t.topic_label || 'Activity completed',
   }));
+  // Raw content fields for AI parsing (strip "Week X Day Y" labels)
+  const topicContents: string[] = topics.rows.map((t: any) => t.content || '').filter(Boolean);
 
   // Homework for the section that day (free text; homework_date is a timestamp)
   const hw = await pool.query(
@@ -345,7 +348,7 @@ async function gatherSummaryData(schoolId: string, sectionId: string, date: stri
   }
 
   return {
-    className, topicsCovered, homeworkItems,
+    className, topicsCovered, topicContents, homeworkItems, sectionId,
     parentEmails: [...emailSet], parentIds: [...idSet], recipients,
   };
 }
@@ -396,9 +399,10 @@ router.get('/preview', async (req: Request, res: Response) => {
         note: 'No parents with registered emails in this section — nothing would be sent.',
       });
     }
-    const rendered = renderDailySummary({
+    const rendered = await renderDailySummary({
       schoolName, className: data.className, date,
-      topicsCovered: data.topicsCovered, homeworkItems: data.homeworkItems,
+      topicsCovered: data.topicsCovered, topicContents: data.topicContents,
+      homeworkItems: data.homeworkItems, fromAddress: undefined, sectionId: section_id,
     });
     return res.json({
       type, className: data.className, date,
@@ -500,8 +504,9 @@ router.post('/send-summary', async (req: Request, res: Response) => {
 
     const { sendClassDailySummary } = await import('../../lib/schoolMailer');
     await sendClassDailySummary({
-      schoolId: school_id, className: data.className, date,
-      topicsCovered: data.topicsCovered, homeworkItems: data.homeworkItems,
+      schoolId: school_id, className: data.className, date, sectionId: section_id,
+      topicsCovered: data.topicsCovered, topicContents: data.topicContents,
+      homeworkItems: data.homeworkItems,
       parentEmails: data.parentEmails, parentIds: data.parentIds,
     });
 

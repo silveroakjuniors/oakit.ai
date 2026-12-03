@@ -117,7 +117,10 @@ async function budgetConsume(schoolId: string, count = 1): Promise<void> {
     const key = budgetKey(schoolId);
     const n = await redis.incrby(key, count);
     if (n === count) await redis.expire(key, 172800); // 48h TTL on first increment
-  } catch {}
+    if (!n) console.warn('[schoolMailer] budget increment returned null — Redis incrby may not be available');
+  } catch (err) {
+    console.error('[schoolMailer] budgetConsume failed:', (err as any).message);
+  }
 }
 
 // ── Core batch send: one message, recipients in BCC (≤100) ───────────────────
@@ -162,30 +165,40 @@ async function sendBatch(opts: {
       for (const rid of opts.recipientIds) {
         await pool.query(
           `INSERT INTO email_notification_log (school_id, recipient_id, recipient_type, email, event_type)
-           SELECT $1, $2, 'parent', '(bcc)', $3`,
+           VALUES ($1, $2, 'parent', '(bcc)', $3)`,
           [opts.schoolId, rid, opts.eventType]
-        ).catch(() => {});
+        );
       }
-    } catch {}
+    } catch (err) {
+      console.error('[schoolMailer] log insert failed:', (err as any).message);
+    }
   }
   return sent;
 }
 
 // ── Template wrapper ───────────────────────────────────────────────────────────
-function wrap(schoolName: string, body: string): string {
+function wrap(schoolName: string, body: string, fromAddress?: string): string {
+  const unmonitoredNote = fromAddress
+    ? `<p style="margin:4px 0 0;font-size:10px;color:#9CA3AF;font-style:italic">This mailbox (${fromAddress}) is not monitored — replies to this email may not be responded to.</p>`
+    : '';
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;font-family:'Segoe UI',Arial,sans-serif;background:#F7F8FA">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#F7F8FA;padding:24px 16px">
 <tr><td align="center">
 <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.07)">
-<tr><td style="background:#1B4332;padding:22px 30px">
-  <span style="font-size:19px;font-weight:900;color:#fff;letter-spacing:-0.5px">${schoolName}</span>
-  <span style="display:block;font-size:10px;color:rgba(255,255,255,0.45);margin-top:3px;letter-spacing:1.5px;text-transform:uppercase">Class Update</span>
+<tr><td style="background:linear-gradient(135deg,#1B4332 0%,#2d6a4f 100%);padding:22px 30px">
+  <span style="font-size:20px;font-weight:900;color:#fff;letter-spacing:-0.5px">${schoolName}</span>
+  <span style="display:block;font-size:10px;color:rgba(255,255,255,0.5);margin-top:3px;letter-spacing:1.5px;text-transform:uppercase">Class Update from Oakit</span>
 </td></tr>
 <tr><td style="padding:30px">${body}</td></tr>
-<tr><td style="background:#F7F8FA;padding:16px 30px;border-top:1px solid #EEEEEE">
-  <p style="margin:0;font-size:11px;color:#9CA3AF;line-height:1.5">This is an automated update from ${schoolName} via <strong>Oakit</strong>.
-  You receive this because your child studies with us. All parents of this update are hidden from each other.</p>
+<tr><td style="background:#F7F8FA;padding:16px 30px;border-top:2px solid #E8960C20">
+  <p style="margin:0 0 4px;font-size:11px;color:#6B7280;line-height:1.5;font-style:italic">
+    All parents receiving this email are hidden from each other (BCC).
+  </p>
+  <p style="margin:0 0 4px;font-size:11px;color:#9CA3AF;line-height:1.5">
+    This is an automated message from <strong>${schoolName}</strong> via <strong>Oakit</strong>. You receive this because your child studies with us.
+  </p>
+  ${unmonitoredNote}
 </td></tr>
 </table>
 </td></tr>
@@ -197,20 +210,76 @@ function dateLabel(d: string): string {
   return new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+/**
+ * Parse a curriculum chunk's raw content field into subject → topic pairs.
+ * Content format: "English: Pg 2 – Alphabet A\nMaths: Big & Small\n---"
+ * Returns e.g. [{ subject: 'English', topic: 'Alphabet A (Pg 2)' }, ...]
+ */
+function parseChunkContent(rawContent: string): { subject: string; topic: string }[] {
+  if (!rawContent) return [];
+  const lines = rawContent.split(/\n|---/).map(l => l.trim()).filter(Boolean);
+  const result: { subject: string; topic: string }[] = [];
+  for (const line of lines) {
+    const colonIdx = line.indexOf(':');
+    if (colonIdx < 1 || colonIdx > 25) continue; // skip non-subject lines
+    const subject = line.slice(0, colonIdx).trim();
+    let detail = line.slice(colonIdx + 1).trim();
+    // Strip page numbers like "Pg 2 – " prefix, keep the concept
+    detail = detail.replace(/^Pg\s*[\d–\-]+\s*[–\-]\s*/i, '').trim();
+    if (subject && detail) result.push({ subject, topic: detail });
+  }
+  return result;
+}
+
+/**
+ * Generate a human-friendly summary of what was taught using AI.
+ * Falls back to the raw parsed topics if AI is unavailable.
+ */
+async function aiSummariseTopics(
+  topics: { subject: string; topic: string }[],
+  className: string,
+  schoolName: string
+): Promise<string> {
+  if (topics.length === 0) return '';
+  const topicList = topics.map(t => `${t.subject}: ${t.topic}`).join(', ');
+  try {
+    const AI_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const prompt = `You are summarising a preschool class update for parents of ${className} at ${schoolName}.
+Write a friendly 2–3 sentence summary of what the children worked on today, based on these topics: ${topicList}.
+Keep it warm, parent-friendly and specific. No headings, no bullet points. Just flowing sentences.`;
+    const res = await (await import('node-fetch')).default(`${AI_URL}/internal/generate-report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, student_name: className, structured: false }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await (res as any).json() as any;
+    const text = (data?.response || '').trim();
+    if (text && text.length > 20) return text;
+  } catch {}
+  // Fallback: compose a simple sentence
+  return `Today in ${className}, the children worked on ${topics.map(t => t.topic).join(', ')}.`;
+}
+
 function topicsTable(topics: { subject: string; topic: string; notes?: string }[]): string {
   if (!topics.length) return `<p style="margin:0;font-size:14px;color:#6B7280">No specific topics were recorded for today.</p>`;
   return `
   <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E5E7EB;border-radius:12px;border-collapse:separate;overflow:hidden">
-    <tr style="background:#1B4332">
-      <th style="padding:10px 14px;font-size:11px;font-weight:700;color:#fff;text-align:left;text-transform:uppercase;letter-spacing:0.5px">Subject</th>
-      <th style="padding:10px 14px;font-size:11px;font-weight:700;color:#fff;text-align:left;text-transform:uppercase;letter-spacing:0.5px">What we covered</th>
+    <tr style="background:linear-gradient(135deg,#1B4332,#2d6a4f)">
+      <th style="padding:10px 14px;font-size:11px;font-weight:700;color:#fff;text-align:left;text-transform:uppercase;letter-spacing:0.5px;width:35%">Subject</th>
+      <th style="padding:10px 14px;font-size:11px;font-weight:700;color:#fff;text-align:left;text-transform:uppercase;letter-spacing:0.5px">What we covered today</th>
     </tr>
     ${topics.map((t, i) => `
     <tr style="background:${i % 2 ? '#F9FAFB' : '#fff'}">
-      <td style="padding:10px 14px;font-size:13px;font-weight:600;color:#374151;border-bottom:1px solid #F3F4F6">${t.subject}</td>
-      <td style="padding:10px 14px;font-size:13px;color:#6B7280;border-bottom:1px solid #F3F4F6">${t.topic}</td>
+      <td style="padding:10px 14px;font-size:13px;font-weight:700;color:#1B4332;border-bottom:1px solid #F3F4F6">${t.subject}</td>
+      <td style="padding:10px 14px;font-size:13px;color:#374151;border-bottom:1px solid #F3F4F6">${t.topic}</td>
     </tr>`).join('')}
   </table>`;
+}
+
+/** Build the feed/photos link for a section on a given date */
+function feedLink(sectionId: string, date: string): string {
+  return `${FRONTEND_URL}/parent?tab=feed&section=${sectionId}&date=${date}`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -220,77 +289,121 @@ function topicsTable(topics: { subject: string; topic: string; notes?: string }[
 export function renderAbsenceDigest(opts: {
   schoolName: string; className: string; date: string;
   absentChildNames: string[]; topicsCovered: { subject: string; topic: string }[];
-  helpTips: string;
+  helpTips: string; fromAddress?: string; sectionId?: string;
 }): { subject: string; html: string } {
+  const feedUrl = opts.sectionId ? feedLink(opts.sectionId, opts.date) : `${FRONTEND_URL}/parent`;
   const body = `
-    <h2 style="margin:0 0 6px;font-size:19px;color:#111827;font-weight:900">Your ward was absent today</h2>
-    <p style="margin:0 0 22px;font-size:13px;color:#6B7280">${dateLabel(opts.date)} &bull; Class <strong>${opts.className}</strong></p>
+    <h2 style="margin:0 0 6px;font-size:19px;color:#1B4332;font-weight:900">Your ward was absent today</h2>
+    <p style="margin:0 0 20px;font-size:13px;color:#6B7280">${dateLabel(opts.date)} &bull; <strong style="color:#1B4332">${opts.className}</strong></p>
 
-    <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:12px;padding:18px;margin-bottom:24px">
-      <p style="margin:0 0 10px;font-size:14px;color:#991B1B;font-weight:600">
-        We noticed your child was marked <strong>absent</strong> for class today.
-        We missed having them with us!
+    <div style="background:#FEF2F2;border-left:4px solid #DC2626;border-radius:0 10px 10px 0;padding:16px 18px;margin-bottom:24px">
+      <p style="margin:0 0 8px;font-size:14px;color:#991B1B;font-weight:700">
+        Your child was marked absent for class today. We missed having them with us!
       </p>
-      <p style="margin:0;font-size:13px;color:#6B7280">
-        ${opts.absentChildNames.length} child${opts.absentChildNames.length > 1 ? 'ren were' : ' was'} absent from ${opts.className} today.
-        This notice has been sent to all parents of absent children.
+      <p style="margin:0;font-size:12px;color:#DC2626;font-style:italic">
+        This notice has been shared with the parents of all absent children. All recipients are hidden from each other.
       </p>
     </div>
 
-    <h3 style="margin:0 0 10px;font-size:15px;color:#111827;font-weight:800">What we did in class today</h3>
+    <h3 style="margin:0 0 10px;font-size:14px;color:#1B4332;font-weight:800;text-transform:uppercase;letter-spacing:0.5px">What the class did today</h3>
     ${topicsTable(opts.topicsCovered)}
 
     ${opts.topicsCovered.length > 0 ? `
-    <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:12px;padding:18px;margin-top:20px">
-      <p style="margin:0 0 6px;font-size:11px;font-weight:700;color:#065F46;text-transform:uppercase;letter-spacing:0.5px">How you can help at home</p>
-      <p style="margin:0;font-size:13px;color:#374151;line-height:1.6">${opts.helpTips}</p>
+    <div style="background:#F0FDF4;border-left:4px solid #E8960C;border-radius:0 10px 10px 0;padding:16px 18px;margin-top:20px">
+      <p style="margin:0 0 6px;font-size:11px;font-weight:700;color:#E8960C;text-transform:uppercase;letter-spacing:0.5px">How you can help at home</p>
+      <p style="margin:0;font-size:13px;color:#374151;line-height:1.7">${opts.helpTips}</p>
     </div>` : ''}
 
-    <div style="margin-top:24px">
-      <a href="${FRONTEND_URL}/parent" style="display:inline-block;background:#1B4332;color:#fff;font-size:13px;font-weight:700;padding:11px 22px;border-radius:10px;text-decoration:none">See full details in the Parent Portal</a>
+    <div style="background:#F7F8FA;border:1px solid #E5E7EB;border-radius:12px;padding:16px 18px;margin-top:20px">
+      <p style="margin:0 0 8px;font-size:13px;color:#374151;">
+        Photos and activities from today's class are available in the <strong>Oakit Parent Portal</strong>.
+      </p>
+      <p style="margin:0 0 12px;font-size:11px;color:#9CA3AF;font-style:italic;">
+        Please download photos you wish to keep — they are periodically removed to manage storage.
+      </p>
+      <a href="${feedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#1B4332;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;">
+        View Today's Class Photos
+      </a>
     </div>
   `;
 
   return {
-    subject: `Absence notice - ${opts.className} - ${new Date(opts.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} | ${opts.schoolName}`,
-    html: wrap(opts.schoolName, body),
+    subject: `Absence notice — ${opts.className} | ${new Date(opts.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} | ${opts.schoolName}`,
+    html: wrap(opts.schoolName, body, opts.fromAddress),
   };
 }
 
-export function renderDailySummary(opts: {
+export async function renderDailySummary(opts: {
   schoolName: string; className: string; date: string;
   topicsCovered: { subject: string; topic: string }[];
+  topicContents?: string[];  // raw content fields from curriculum chunks
   homeworkItems: { subject: string; description: string }[];
-}): { subject: string; html: string } {
+  fromAddress?: string; sectionId?: string;
+}): Promise<{ subject: string; html: string }> {
+  // Parse raw content to get real subject names (not "Week X Day Y")
+  let parsedTopics = opts.topicsCovered;
+  if (opts.topicContents && opts.topicContents.length > 0) {
+    const fromContent: { subject: string; topic: string }[] = [];
+    for (const raw of opts.topicContents) {
+      const parsed = parseChunkContent(raw);
+      fromContent.push(...parsed);
+    }
+    if (fromContent.length > 0) parsedTopics = fromContent;
+  }
+
+  // Deduplicate subjects
+  const seen = new Set<string>();
+  parsedTopics = parsedTopics.filter(t => {
+    const key = `${t.subject}:${t.topic}`;
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+
+  // AI-generated summary paragraph
+  const aiSummary = await aiSummariseTopics(parsedTopics, opts.className, opts.schoolName);
+
+  const feedUrl = opts.sectionId ? feedLink(opts.sectionId, opts.date) : `${FRONTEND_URL}/parent`;
+
   const hwHtml = opts.homeworkItems.length > 0 ? `
-    <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;padding:18px;margin-top:20px">
-      <p style="margin:0 0 10px;font-size:11px;font-weight:700;color:#92400E;text-transform:uppercase;letter-spacing:0.5px">Today's Homework</p>
+    <div style="background:#FFF7ED;border-left:4px solid #E8960C;border-radius:0 10px 10px 0;padding:16px 18px;margin-top:20px">
+      <p style="margin:0 0 10px;font-size:11px;font-weight:700;color:#E8960C;text-transform:uppercase;letter-spacing:0.5px">Today's Homework</p>
       ${opts.homeworkItems.map(h => `
-        <p style="margin:0 0 8px;font-size:13px;color:#374151"><strong>${h.subject}:</strong> ${h.description}</p>`).join('')}
+        <p style="margin:0 0 6px;font-size:13px;color:#374151"><strong style="color:#1B4332">${h.subject}:</strong> ${h.description}</p>`).join('')}
     </div>` : '';
 
   const body = `
-    <h2 style="margin:0 0 6px;font-size:19px;color:#111827;font-weight:900">Today in class</h2>
-    <p style="margin:0 0 22px;font-size:13px;color:#6B7280">${dateLabel(opts.date)} &bull; Class <strong>${opts.className}</strong></p>
+    <h2 style="margin:0 0 6px;font-size:19px;color:#1B4332;font-weight:900">Today in class</h2>
+    <p style="margin:0 0 20px;font-size:13px;color:#6B7280">${dateLabel(opts.date)} &bull; <strong style="color:#1B4332">${opts.className}</strong></p>
 
-    ${topicsTable(opts.topicsCovered)}
+    ${aiSummary ? `
+    <div style="background:#F0FDF4;border-left:4px solid #1B4332;border-radius:0 10px 10px 0;padding:16px 18px;margin-bottom:20px">
+      <p style="margin:0 0 4px;font-size:11px;font-weight:700;color:#1B4332;text-transform:uppercase;letter-spacing:0.5px">Class summary</p>
+      <p style="margin:0;font-size:14px;color:#374151;line-height:1.7">${aiSummary}</p>
+    </div>` : ''}
+
+    <h3 style="margin:0 0 10px;font-size:13px;color:#1B4332;font-weight:800;text-transform:uppercase;letter-spacing:0.5px">Topics covered</h3>
+    ${topicsTable(parsedTopics)}
     ${hwHtml}
 
-    <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:16px;margin-top:20px">
-      <p style="margin:0;font-size:13px;color:#1E40AF">
-        The full content, photos and activities from today's class are available in the
-        <strong>Oakit parent portal</strong> — log in anytime to see everything in detail.
+    <div style="background:#F7F8FA;border:1px solid #E5E7EB;border-radius:12px;padding:16px 18px;margin-top:20px">
+      <p style="margin:0 0 8px;font-size:13px;color:#374151;">
+        Photos and activities from today's class are available in the <strong>Oakit Parent Portal</strong>. Log in anytime to see everything in detail.
       </p>
-    </div>
-
-    <div style="margin-top:24px">
-      <a href="${FRONTEND_URL}/parent" style="display:inline-block;background:#1B4332;color:#fff;font-size:13px;font-weight:700;padding:11px 22px;border-radius:10px;text-decoration:none">Open Parent Portal</a>
+      <p style="margin:0 0 12px;font-size:11px;color:#9CA3AF;font-style:italic;">
+        Please download any photos you wish to keep — they are periodically removed to manage storage.
+      </p>
+      <a href="${feedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#1B4332;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;margin-right:8px;">
+        View Today's Photos
+      </a>
+      <a href="${FRONTEND_URL}/parent" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#E8960C;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;">
+        Open Parent Portal
+      </a>
     </div>
   `;
 
   return {
-    subject: `What we did today - ${opts.className} | ${opts.schoolName}`,
-    html: wrap(opts.schoolName, body),
+    subject: `Today in ${opts.className} — ${new Date(opts.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} | ${opts.schoolName}`,
+    html: wrap(opts.schoolName, body, opts.fromAddress),
   };
 }
 
@@ -302,11 +415,28 @@ export async function getSchoolName(schoolId: string): Promise<string> {
   } catch { return 'School'; }
 }
 
+/** Get emails of class teacher + all supporting teachers for a section */
+async function getTeacherEmailsForSection(sectionId: string, schoolId: string): Promise<string[]> {
+  try {
+    const r = await pool.query(
+      `SELECT DISTINCT u.email FROM users u
+       WHERE u.is_active = true AND u.email IS NOT NULL AND u.email != ''
+         AND u.school_id = $2
+         AND (
+           u.id = (SELECT class_teacher_id FROM sections WHERE id = $1)
+           OR u.id IN (SELECT teacher_id FROM teacher_sections WHERE section_id = $1)
+         )`,
+      [sectionId, schoolId]
+    );
+    return r.rows.map((row: any) => row.email);
+  } catch { return []; }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
-// 1. ABSENCE DIGEST — one email per class, all absent children's parents BCC'd
+// 1. ABSENCE DIGEST — one email per class, all absent children's parents + teachers BCC'd
 // ═══════════════════════════════════════════════════════════════════════════════
 export async function sendClassAbsenceDigest(opts: {
-  schoolId: string; className: string; date: string;
+  schoolId: string; className: string; date: string; sectionId?: string;
   absentChildNames: string[]; parentEmails: string[]; parentIds: string[];
   topicsCovered: { subject: string; topic: string }[];
   helpTips: string;
@@ -314,25 +444,33 @@ export async function sendClassAbsenceDigest(opts: {
   const cfg = await getSchoolSmtp(opts.schoolId);
   if (!cfg.enabled || !cfg.smtp || opts.parentEmails.length === 0) return;
 
+  // Add teachers to BCC
+  const teacherEmails = opts.sectionId
+    ? await getTeacherEmailsForSection(opts.sectionId, opts.schoolId)
+    : [];
+  const allBcc = [...new Set([...opts.parentEmails, ...teacherEmails])];
+
   const rendered = renderAbsenceDigest({
     schoolName: cfg.schoolName, className: opts.className, date: opts.date,
-    absentChildNames: opts.absentChildNames, topicsCovered: opts.topicsCovered, helpTips: opts.helpTips,
+    absentChildNames: opts.absentChildNames, topicsCovered: opts.topicsCovered,
+    helpTips: opts.helpTips, fromAddress: cfg.from, sectionId: opts.sectionId,
   });
 
   await sendBatch({
     schoolId: opts.schoolId, schoolName: cfg.schoolName, from: cfg.from, smtp: cfg.smtp,
-    bcc: opts.parentEmails, recipientIds: opts.parentIds,
+    bcc: allBcc, recipientIds: opts.parentIds,
     subject: rendered.subject, html: rendered.html,
     eventType: 'attendance_absence',
   });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// 2. DAILY CLASS SUMMARY — one email per class on completion, all parents BCC'd
+// 2. DAILY CLASS SUMMARY — one email per class on completion, all parents + teachers BCC'd
 // ═══════════════════════════════════════════════════════════════════════════════
 export async function sendClassDailySummary(opts: {
-  schoolId: string; className: string; date: string;
+  schoolId: string; className: string; date: string; sectionId?: string;
   topicsCovered: { subject: string; topic: string }[];
+  topicContents?: string[];
   homeworkItems: { subject: string; description: string }[];
   parentEmails: string[]; parentIds: string[];
 }): Promise<void> {
@@ -340,14 +478,21 @@ export async function sendClassDailySummary(opts: {
   const cfg = await getSchoolSmtp(opts.schoolId);
   if (!cfg.enabled || !cfg.smtp) return;
 
-  const rendered = renderDailySummary({
+  // Add teachers to BCC
+  const teacherEmails = opts.sectionId
+    ? await getTeacherEmailsForSection(opts.sectionId, opts.schoolId)
+    : [];
+  const allBcc = [...new Set([...opts.parentEmails, ...teacherEmails])];
+
+  const rendered = await renderDailySummary({
     schoolName: cfg.schoolName, className: opts.className, date: opts.date,
-    topicsCovered: opts.topicsCovered, homeworkItems: opts.homeworkItems,
+    topicsCovered: opts.topicsCovered, topicContents: opts.topicContents,
+    homeworkItems: opts.homeworkItems, fromAddress: cfg.from, sectionId: opts.sectionId,
   });
 
   await sendBatch({
     schoolId: opts.schoolId, schoolName: cfg.schoolName, from: cfg.from, smtp: cfg.smtp,
-    bcc: opts.parentEmails, recipientIds: opts.parentIds,
+    bcc: allBcc, recipientIds: opts.parentIds,
     subject: rendered.subject, html: rendered.html,
     eventType: 'daily_summary',
   });

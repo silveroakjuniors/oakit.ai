@@ -772,7 +772,7 @@ export default function EmailConfigPage() {
                       <iframe
                         srcDoc={preview.html}
                         title='Email preview'
-                        sandbox=''
+                        sandbox='allow-popups allow-popups-to-escape-sandbox'
                         className='w-full h-[420px] border border-gray-200 rounded-xl bg-white'
                       />
                     </div>

@@ -162,15 +162,16 @@ router.post('/', async (req: Request, res: Response) => {
 
           const { sendClassDailySummary } = await import('../../lib/schoolMailer');
 
-          // Topic details for covered chunks
+          // Topic details for covered chunks — fetch raw content too for AI summary
           const topics = await pool.query(
-            `SELECT topic_label FROM curriculum_chunks WHERE id = ANY($1::uuid[])`,
+            `SELECT topic_label, content FROM curriculum_chunks WHERE id = ANY($1::uuid[])`,
             [covered_chunk_ids]
           );
           const topicsCovered = topics.rows.map((t: any) => ({
             subject: 'Classwork',
             topic: t.topic_label || 'Activity completed',
           }));
+          const topicContents: string[] = topics.rows.map((t: any) => t.content || '').filter(Boolean);
 
           // Class name
           const classInfo = await pool.query(
@@ -220,8 +221,8 @@ router.post('/', async (req: Request, res: Response) => {
               idSet.add(row.parent_id);
             }
             await sendClassDailySummary({
-              schoolId: school_id, className, date,
-              topicsCovered, homeworkItems,
+              schoolId: school_id, className, date, sectionId: section_id,
+              topicsCovered, topicContents, homeworkItems,
               parentEmails: [...emailSet],
               parentIds: [...idSet],
             });
