@@ -242,7 +242,7 @@ async function gatherAbsenceData(schoolId: string, sectionId: string, date: stri
     [sectionId, date, schoolId]
   );
 
-  // Class name (note: sections has `label`, not `section_label`)
+  // Class name
   const cls = await pool.query(
     `SELECT c.name AS class_name, s.label
      FROM sections s JOIN classes c ON c.id = s.class_id WHERE s.id = $1`,
@@ -251,9 +251,9 @@ async function gatherAbsenceData(schoolId: string, sectionId: string, date: stri
   const className = cls.rows[0]
     ? `${cls.rows[0].class_name} ${cls.rows[0].label || ''}`.trim() : 'Class';
 
-  // Topics covered that day (day_plans.chunk_ids is a uuid[])
+  // Topics covered that day — fetch both label AND raw content
   const topics = await pool.query(
-    `SELECT DISTINCT cc.topic_label
+    `SELECT DISTINCT cc.topic_label, cc.content
      FROM day_plans dp
      JOIN curriculum_chunks cc ON cc.id = ANY(dp.chunk_ids)
      WHERE dp.section_id = $1 AND dp.plan_date = $2`,
@@ -263,17 +263,46 @@ async function gatherAbsenceData(schoolId: string, sectionId: string, date: stri
     subject: 'Classwork',
     topic: t.topic_label || 'Daily activity',
   }));
+  const topicContents: string[] = topics.rows.map((t: any) => t.content || '').filter(Boolean);
 
-  const helpTips = topicsCovered.length > 0
-    ? `You can help your child catch up by revising today's topics — "${topicsCovered.map((t: any) => t.topic).join('", "')}" — for 10-15 minutes at home.`
-    : 'A gentle conversation about their day will help them settle back in tomorrow.';
+  // Homework for today
+  const hw = await pool.query(
+    `SELECT formatted_text, raw_text FROM teacher_homework
+     WHERE section_id = $1 AND homework_date::date = $2::date
+     ORDER BY created_at DESC`,
+    [sectionId, date]
+  );
+  const homeworkItems = hw.rows.map((h: any) => ({
+    subject: 'Homework',
+    description: (h.formatted_text || h.raw_text || '').slice(0, 400),
+  }));
+
+  // Build specific help tips from the parsed content — no AI, just factual
+  const topicNames: string[] = [];
+  for (const raw of topicContents) {
+    const lines = raw.split(/\n|---/).map((l: string) => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      const colonIdx = line.indexOf(':');
+      if (colonIdx < 1 || colonIdx > 25) continue;
+      const subject = line.slice(0, colonIdx).trim();
+      let detail = line.slice(colonIdx + 1).trim().replace(/^Pg\s*[\d–\-]+\s*[–\-]\s*/i, '').trim();
+      if (subject && detail) topicNames.push(`${subject} — ${detail}`);
+    }
+  }
+  if (topicNames.length === 0) {
+    topicsCovered.forEach(t => { if (!t.topic.match(/week\s*\d+/i)) topicNames.push(t.topic); });
+  }
+
+  const helpTips = topicNames.length > 0
+    ? `Spend 10–15 minutes at home going through these with your child: ${topicNames.slice(0, 4).join('; ')}. Use simple questions like "Can you show me?" or "What do you remember about this?" — that's all it takes to help them catch up.`
+    : 'A gentle conversation about what their classmates did today and a quick look at today\'s homework will help your child settle back in tomorrow.';
 
   const parentEmails = [...new Set(absentRows.rows.map((r: any) => r.email))];
   const parentIds = [...new Set(absentRows.rows.map((r: any) => r.parent_id))];
   const absentChildNames = [...new Set(absentRows.rows.map((r: any) => r.child_name))];
 
   return {
-    className, topicsCovered, helpTips,
+    className, topicsCovered, topicContents, homeworkItems, helpTips,
     absentChildNames, parentEmails, parentIds,
     absentCount: absentRows.rows.length,
   };
@@ -377,10 +406,12 @@ router.get('/preview', async (req: Request, res: Response) => {
           note: 'No absent children with registered parent emails for this date — nothing would be sent.',
         });
       }
-      const rendered = renderAbsenceDigest({
+      const rendered = await renderAbsenceDigest({
         schoolName, className: data.className, date,
         absentChildNames: data.absentChildNames,
-        topicsCovered: data.topicsCovered, helpTips: data.helpTips,
+        topicsCovered: data.topicsCovered, topicContents: data.topicContents,
+        homeworkItems: data.homeworkItems, helpTips: data.helpTips,
+        sectionId: section_id,
       });
       return res.json({
         type, className: data.className, date,
@@ -473,10 +504,11 @@ router.post('/send-absence', async (req: Request, res: Response) => {
 
     const { sendClassAbsenceDigest } = await import('../../lib/schoolMailer');
     await sendClassAbsenceDigest({
-      schoolId: school_id, className: data.className, date,
+      schoolId: school_id, className: data.className, date, sectionId: section_id,
       absentChildNames: data.absentChildNames,
       parentEmails: data.parentEmails, parentIds: data.parentIds,
-      topicsCovered: data.topicsCovered, helpTips: data.helpTips,
+      topicsCovered: data.topicsCovered, topicContents: data.topicContents,
+      homeworkItems: data.homeworkItems, helpTips: data.helpTips,
     });
 
     return res.json({

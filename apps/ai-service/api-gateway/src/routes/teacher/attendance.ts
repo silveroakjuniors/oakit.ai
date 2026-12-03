@@ -232,9 +232,9 @@ router.post('/today', async (req: Request, res: Response) => {
           const className = cls.rows[0]
             ? `${cls.rows[0].class_name} ${cls.rows[0].label || ''}`.trim() : 'Class';
 
-          // What was covered today in this class (from day plans)
+          // What was covered today in this class — fetch raw content too
           const topics = await pool.query(
-            `SELECT DISTINCT cc.topic_label
+            `SELECT DISTINCT cc.topic_label, cc.content
              FROM day_plans dp
              JOIN curriculum_chunks cc ON cc.id = ANY(dp.chunk_ids)
              WHERE dp.section_id = $1 AND dp.plan_date = $2`,
@@ -244,18 +244,42 @@ router.post('/today', async (req: Request, res: Response) => {
             subject: 'Classwork',
             topic: t.topic_label || 'Daily activity',
           }));
+          const topicContents: string[] = topics.rows.map((t: any) => t.content || '').filter(Boolean);
 
-          // Help tips: derived from covered topics
-          const helpTips = topicsCovered.length > 0
-            ? `You can help your child catch up by revising today's topics — "${topicsCovered.map(t => t.topic).join('", "')}" — for 10-15 minutes at home. Ask them about it, and they'll love showing you what they know!`
+          // Homework for today
+          const hw = await pool.query(
+            `SELECT formatted_text, raw_text FROM teacher_homework
+             WHERE section_id = $1 AND homework_date::date = $2::date
+             ORDER BY created_at DESC`,
+            [section_id, today]
+          );
+          const homeworkItems = hw.rows.map((h: any) => ({
+            subject: 'Homework',
+            description: (h.formatted_text || h.raw_text || '').slice(0, 400),
+          }));
+
+          // Build help tips from real topic content (no AI)
+          const topicNames: string[] = [];
+          for (const raw of topicContents) {
+            const lines = raw.split(/\n|---/).map((l: string) => l.trim()).filter(Boolean);
+            for (const line of lines) {
+              const colonIdx = line.indexOf(':');
+              if (colonIdx < 1 || colonIdx > 25) continue;
+              const subject = line.slice(0, colonIdx).trim();
+              const detail = line.slice(colonIdx + 1).trim().replace(/^Pg\s*[\d–\-]+\s*[–\-]\s*/i, '').trim();
+              if (subject && detail) topicNames.push(`${subject} — ${detail}`);
+            }
+          }
+          const helpTips = topicNames.length > 0
+            ? `Spend 10–15 minutes at home going through these with your child: ${topicNames.slice(0, 4).join('; ')}. Use simple questions like "Can you show me?" — that's all it takes to help them catch up.`
             : `A gentle conversation about their day and some quiet activity time will help them settle back in tomorrow.`;
 
           await sendClassAbsenceDigest({
-            schoolId: school_id, className, date: today,
+            schoolId: school_id, className, date: today, sectionId: section_id,
             absentChildNames: [...new Set(info.rows.map((r: any) => r.child_name))],
             parentEmails: [...new Set(info.rows.map((r: any) => r.email))],
             parentIds: [...new Set(info.rows.map((r: any) => r.parent_id))],
-            topicsCovered, helpTips,
+            topicsCovered, topicContents, homeworkItems, helpTips,
           });
         } catch (err) {
           console.error('[attendance email]', err);

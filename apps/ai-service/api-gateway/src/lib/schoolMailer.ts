@@ -278,6 +278,60 @@ function topicsTable(topics: { subject: string; topic: string; notes?: string }[
 }
 
 /** Build the feed/photos link for a section on a given date */
+async function getDriveFolderUrl(sectionId: string, schoolId: string, date: string): Promise<string> {
+  try {
+    // Get the Drive file IDs for feed images uploaded for this section on this date
+    const r = await pool.query(
+      `SELECT DISTINCT
+              al.metadata->>'drive_url' AS drive_url,
+              al.metadata->>'folder_path' AS folder_path
+       FROM audit_logs al
+       WHERE al.school_id = $1
+         AND al.action = 'upload_photo'
+         AND al.storage_path LIKE 'google_drive:%'
+         AND al.metadata->>'folder_path' NOT LIKE 'Social%'
+         AND DATE(al.created_at AT TIME ZONE 'Asia/Kolkata') = $2::date
+         AND al.actor_id IN (
+           SELECT DISTINCT u.id FROM users u
+           WHERE u.id = (SELECT class_teacher_id FROM sections WHERE id = $3)
+              OR u.id IN (SELECT teacher_id FROM teacher_sections WHERE section_id = $3)
+         )
+       LIMIT 1`,
+      [schoolId, date, sectionId]
+    );
+
+    if (r.rows.length > 0 && r.rows[0].folder_path) {
+      // Construct a Drive search URL for the folder path pattern
+      const folderPath = r.rows[0].folder_path;
+      // The folder_path is like "Oaklets_Nursery_C/2026-12-03/Photos"
+      // We want the parent folder: "Oaklets_Nursery_C/2026-12-03"
+      const parentPath = folderPath.replace(/\/(Photos|Videos)$/, '');
+      // Can't get folder URL directly without the folder ID — return a Drive search
+      // Instead, return the first file's direct URL and suggest viewing in Drive
+      if (r.rows[0].drive_url) return r.rows[0].drive_url;
+    }
+
+    // Fallback: query feed_post_images for the first image of today's post
+    const img = await pool.query(
+      `SELECT fpi.storage_path
+       FROM feed_post_images fpi
+       JOIN feed_posts fp ON fp.id = fpi.post_id
+       WHERE fp.section_id = $1 AND fp.school_id = $2
+         AND DATE(fp.created_at AT TIME ZONE 'Asia/Kolkata') = $3::date
+         AND fpi.media_type = 'image'
+       LIMIT 1`,
+      [sectionId, schoolId, date]
+    );
+
+    if (img.rows.length > 0) {
+      const fileId = img.rows[0].storage_path?.replace('google_drive:', '');
+      if (fileId) return `https://drive.google.com/file/d/${fileId}/view?usp=sharing`;
+    }
+  } catch {}
+  return '';
+}
+
+/** Build the feed/photos link for a section on a given date */
 function feedLink(sectionId: string, date: string): string {
   return `${FRONTEND_URL}/parent?tab=feed&section=${sectionId}&date=${date}`;
 }
@@ -286,12 +340,41 @@ function feedLink(sectionId: string, date: string): string {
 // RENDERERS — build subject + html without sending (used by preview and send)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function renderAbsenceDigest(opts: {
+export async function renderAbsenceDigest(opts: {
   schoolName: string; className: string; date: string;
-  absentChildNames: string[]; topicsCovered: { subject: string; topic: string }[];
-  helpTips: string; fromAddress?: string; sectionId?: string;
-}): { subject: string; html: string } {
-  const feedUrl = opts.sectionId ? feedLink(opts.sectionId, opts.date) : `${FRONTEND_URL}/parent`;
+  absentChildNames: string[];
+  topicsCovered: { subject: string; topic: string }[];
+  topicContents?: string[];
+  homeworkItems?: { subject: string; description: string }[];
+  helpTips: string; fromAddress?: string; sectionId?: string; driveUrl?: string;
+}): Promise<{ subject: string; html: string }> {
+  const feedUrl = opts.driveUrl || (opts.sectionId ? feedLink(opts.sectionId, opts.date) : `${FRONTEND_URL}/parent`);
+  const feedButtonLabel = opts.driveUrl ? 'View Class Photos on Google Drive' : 'View Today\'s Class Photos';
+
+  // Parse raw content to get real subject names (same logic as summary)
+  let parsedTopics = opts.topicsCovered;
+  if (opts.topicContents && opts.topicContents.length > 0) {
+    const fromContent: { subject: string; topic: string }[] = [];
+    for (const raw of opts.topicContents) {
+      const parsed = parseChunkContent(raw);
+      fromContent.push(...parsed);
+    }
+    if (fromContent.length > 0) parsedTopics = fromContent;
+  }
+  const seen = new Set<string>();
+  parsedTopics = parsedTopics.filter(t => {
+    const key = `${t.subject}:${t.topic}`;
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+
+  const hwHtml = (opts.homeworkItems || []).length > 0 ? `
+    <div style="background:#FFF7ED;border-left:4px solid #E8960C;border-radius:0 10px 10px 0;padding:16px 18px;margin-top:20px">
+      <p style="margin:0 0 10px;font-size:11px;font-weight:700;color:#E8960C;text-transform:uppercase;letter-spacing:0.5px">Today's Homework — your child will need to complete this</p>
+      ${(opts.homeworkItems || []).map(h => `
+        <p style="margin:0 0 6px;font-size:13px;color:#374151"><strong style="color:#1B4332">${h.subject}:</strong> ${h.description}</p>`).join('')}
+    </div>` : '';
+
   const body = `
     <h2 style="margin:0 0 6px;font-size:19px;color:#1B4332;font-weight:900">Your ward was absent today</h2>
     <p style="margin:0 0 20px;font-size:13px;color:#6B7280">${dateLabel(opts.date)} &bull; <strong style="color:#1B4332">${opts.className}</strong></p>
@@ -305,10 +388,12 @@ export function renderAbsenceDigest(opts: {
       </p>
     </div>
 
-    <h3 style="margin:0 0 10px;font-size:14px;color:#1B4332;font-weight:800;text-transform:uppercase;letter-spacing:0.5px">What the class did today</h3>
-    ${topicsTable(opts.topicsCovered)}
+    <h3 style="margin:0 0 10px;font-size:13px;color:#1B4332;font-weight:800;text-transform:uppercase;letter-spacing:0.5px">Topics your child missed today</h3>
+    ${topicsTable(parsedTopics)}
 
-    ${opts.topicsCovered.length > 0 ? `
+    ${hwHtml}
+
+    ${parsedTopics.length > 0 ? `
     <div style="background:#F0FDF4;border-left:4px solid #E8960C;border-radius:0 10px 10px 0;padding:16px 18px;margin-top:20px">
       <p style="margin:0 0 6px;font-size:11px;font-weight:700;color:#E8960C;text-transform:uppercase;letter-spacing:0.5px">How you can help at home</p>
       <p style="margin:0;font-size:13px;color:#374151;line-height:1.7">${opts.helpTips}</p>
@@ -316,13 +401,16 @@ export function renderAbsenceDigest(opts: {
 
     <div style="background:#F7F8FA;border:1px solid #E5E7EB;border-radius:12px;padding:16px 18px;margin-top:20px">
       <p style="margin:0 0 8px;font-size:13px;color:#374151;">
-        Photos and activities from today's class are available in the <strong>Oakit Parent Portal</strong>.
+        Photos and activities from today's class are available on Google Drive.
       </p>
       <p style="margin:0 0 12px;font-size:11px;color:#9CA3AF;font-style:italic;">
         Please download photos you wish to keep — they are periodically removed to manage storage.
       </p>
-      <a href="${feedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#1B4332;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;">
-        View Today's Class Photos
+      <a href="${feedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#1B4332;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;margin-right:8px;">
+        ${feedButtonLabel}
+      </a>
+      <a href="${FRONTEND_URL}/parent" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#E8960C;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;">
+        Open Parent Portal
       </a>
     </div>
   `;
@@ -336,9 +424,9 @@ export function renderAbsenceDigest(opts: {
 export async function renderDailySummary(opts: {
   schoolName: string; className: string; date: string;
   topicsCovered: { subject: string; topic: string }[];
-  topicContents?: string[];  // raw content fields from curriculum chunks
+  topicContents?: string[];
   homeworkItems: { subject: string; description: string }[];
-  fromAddress?: string; sectionId?: string;
+  fromAddress?: string; sectionId?: string; driveUrl?: string;
 }): Promise<{ subject: string; html: string }> {
   // Parse raw content to get real subject names (not "Week X Day Y")
   let parsedTopics = opts.topicsCovered;
@@ -362,7 +450,8 @@ export async function renderDailySummary(opts: {
   // AI-generated summary paragraph
   const aiSummary = await aiSummariseTopics(parsedTopics, opts.className, opts.schoolName);
 
-  const feedUrl = opts.sectionId ? feedLink(opts.sectionId, opts.date) : `${FRONTEND_URL}/parent`;
+  const feedUrl = opts.driveUrl || (opts.sectionId ? feedLink(opts.sectionId, opts.date) : `${FRONTEND_URL}/parent`);
+  const feedButtonLabel = opts.driveUrl ? 'View Class Photos on Google Drive' : 'View Today\'s Photos';
 
   const hwHtml = opts.homeworkItems.length > 0 ? `
     <div style="background:#FFF7ED;border-left:4px solid #E8960C;border-radius:0 10px 10px 0;padding:16px 18px;margin-top:20px">
@@ -393,7 +482,7 @@ export async function renderDailySummary(opts: {
         Please download any photos you wish to keep — they are periodically removed to manage storage.
       </p>
       <a href="${feedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#1B4332;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;margin-right:8px;">
-        View Today's Photos
+        ${feedButtonLabel}
       </a>
       <a href="${FRONTEND_URL}/parent" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#E8960C;color:#fff;font-size:12px;font-weight:700;padding:10px 20px;border-radius:8px;text-decoration:none;">
         Open Parent Portal
@@ -439,21 +528,30 @@ export async function sendClassAbsenceDigest(opts: {
   schoolId: string; className: string; date: string; sectionId?: string;
   absentChildNames: string[]; parentEmails: string[]; parentIds: string[];
   topicsCovered: { subject: string; topic: string }[];
+  topicContents?: string[];
+  homeworkItems?: { subject: string; description: string }[];
   helpTips: string;
 }): Promise<void> {
   const cfg = await getSchoolSmtp(opts.schoolId);
   if (!cfg.enabled || !cfg.smtp || opts.parentEmails.length === 0) return;
 
-  // Add teachers to BCC
   const teacherEmails = opts.sectionId
     ? await getTeacherEmailsForSection(opts.sectionId, opts.schoolId)
     : [];
   const allBcc = [...new Set([...opts.parentEmails, ...teacherEmails])];
 
-  const rendered = renderAbsenceDigest({
+  // Try to get a direct Drive URL for today's class photos
+  const driveUrl = opts.sectionId
+    ? await getDriveFolderUrl(opts.sectionId, opts.schoolId, opts.date)
+    : '';
+
+  const rendered = await renderAbsenceDigest({
     schoolName: cfg.schoolName, className: opts.className, date: opts.date,
-    absentChildNames: opts.absentChildNames, topicsCovered: opts.topicsCovered,
-    helpTips: opts.helpTips, fromAddress: cfg.from, sectionId: opts.sectionId,
+    absentChildNames: opts.absentChildNames,
+    topicsCovered: opts.topicsCovered, topicContents: opts.topicContents,
+    homeworkItems: opts.homeworkItems, helpTips: opts.helpTips,
+    fromAddress: cfg.from, sectionId: opts.sectionId,
+    driveUrl: driveUrl || undefined,
   });
 
   await sendBatch({
@@ -478,16 +576,21 @@ export async function sendClassDailySummary(opts: {
   const cfg = await getSchoolSmtp(opts.schoolId);
   if (!cfg.enabled || !cfg.smtp) return;
 
-  // Add teachers to BCC
   const teacherEmails = opts.sectionId
     ? await getTeacherEmailsForSection(opts.sectionId, opts.schoolId)
     : [];
   const allBcc = [...new Set([...opts.parentEmails, ...teacherEmails])];
 
+  // Try to get a direct Drive URL for today's class photos
+  const driveUrl = opts.sectionId
+    ? await getDriveFolderUrl(opts.sectionId, opts.schoolId, opts.date)
+    : '';
+
   const rendered = await renderDailySummary({
     schoolName: cfg.schoolName, className: opts.className, date: opts.date,
     topicsCovered: opts.topicsCovered, topicContents: opts.topicContents,
     homeworkItems: opts.homeworkItems, fromAddress: cfg.from, sectionId: opts.sectionId,
+    driveUrl: driveUrl || undefined,
   });
 
   await sendBatch({
