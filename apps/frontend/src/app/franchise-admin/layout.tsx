@@ -20,20 +20,30 @@ export default function FranchiseAdminLayout({ children }: { children: React.Rea
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
+    // Don't guard the login page itself — it handles its own auth check
+    if (pathname === '/franchise-admin/login') {
+      setReady(true);
+      return;
+    }
     const token = getToken();
     const role = getRole();
     if (!token || role?.toLowerCase() !== 'franchise_admin') {
-      router.replace('/login');
+      router.replace('/franchise-admin/login');
       return;
     }
     setReady(true);
-  }, []);
+  }, [pathname]);
 
   if (!ready) return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
       <div className="w-7 h-7 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: '#1B4332', borderTopColor: 'transparent' }} />
     </div>
   );
+
+  // Login page renders without the sidebar shell
+  if (pathname === '/franchise-admin/login') {
+    return <>{children}</>;
+  }
 
   return (
     <div className="min-h-screen flex" style={{ background: '#F7F8FA' }}>
@@ -79,7 +89,7 @@ export default function FranchiseAdminLayout({ children }: { children: React.Rea
         {/* Sign out */}
         <div className="px-3 py-4 border-t border-white/10">
           <button
-            onClick={() => { clearToken(); router.push('/login'); }}
+            onClick={() => { clearToken(); router.push('/franchise-admin/login'); }}
             className="flex items-center gap-3 px-3 py-2.5 w-full rounded-xl text-sm font-semibold text-white/50 hover:text-white hover:bg-white/8 transition-all"
           >
             <LogOut size={16} />

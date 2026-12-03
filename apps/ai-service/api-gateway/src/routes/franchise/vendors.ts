@@ -210,4 +210,74 @@ router.post('/vendors/:id/resend-invite', async (req: Request, res: Response) =>
   }
 });
 
+// ── GET /vendors/:id/agreements — agreements for a vendor ──────────────────────
+router.get('/vendors/:id/agreements', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const vendor = await pool.query(
+      `SELECT id FROM franchise_vendors WHERE id=$1 AND franchise_id=$2`,
+      [req.params.id, franchiseId]
+    );
+    if (vendor.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+
+    const r = await pool.query(
+      `SELECT a.id, a.vendor_id, a.project_id, a.file_name, a.mime_type, a.file_size_bytes,
+              a.uploaded_at, a.signed_at, a.signed_by_name, a.notes, a.created_at,
+              fp.name AS project_name
+       FROM franchise_vendor_agreements a
+       LEFT JOIN franchise_projects fp ON fp.id = a.project_id
+       WHERE a.vendor_id = $1
+       ORDER BY a.created_at DESC`,
+      [req.params.id]
+    );
+    return res.json(r.rows);
+  } catch (err) {
+    console.error('[vendors/:id/agreements GET]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /vendors/:id/agreements/:agId/sign — franchise admin digitally signs ──
+router.post('/vendors/:id/agreements/:agId/sign', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const ag = await pool.query(
+      `SELECT a.id FROM franchise_vendor_agreements a
+       JOIN franchise_vendors v ON v.id = a.vendor_id
+       WHERE a.id = $1 AND a.vendor_id = $2 AND v.franchise_id = $3`,
+      [req.params.agId, req.params.id, franchiseId]
+    );
+    if (ag.rows.length === 0) return res.status(404).json({ error: 'Agreement not found' });
+
+    const user = await pool.query(`SELECT name FROM users WHERE id=$1`, [req.user!.id]);
+    const signedByName = user.rows[0]?.name || 'Franchise Admin';
+
+    const r = await pool.query(
+      `UPDATE franchise_vendor_agreements
+       SET signed_by_user_id = $1, signed_at = now(), signed_by_name = $2, updated_at = now()
+       WHERE id = $3
+       RETURNING id, vendor_id, project_id, file_name, signed_at, signed_by_name`,
+      [req.user!.id, signedByName, req.params.agId]
+    );
+
+    // Activity log against the linked project, if any
+    if (r.rows[0]?.project_id) {
+      pool.query(
+        `INSERT INTO franchise_project_activity (project_id, action, entity_type, entity_id, details)
+         VALUES ($1,'AGREEMENT_SIGNED','agreement',$2,$3)`,
+        [r.rows[0].project_id, r.rows[0].id, JSON.stringify({ signed_by: signedByName })]
+      ).catch(() => {});
+    }
+
+    return res.json(r.rows[0]);
+  } catch (err) {
+    console.error('[vendors/:id/agreements/sign POST]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;

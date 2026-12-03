@@ -21,6 +21,21 @@ interface ProgressEntry {
   id: string; comment: string; by_name: string; by_role: string;
   status_snapshot?: string; pct_complete?: number; created_at: string;
 }
+interface Meeting {
+  id: string; meeting_date: string; title: string; attendees?: string;
+  summary: string; decisions?: string; next_steps?: string;
+  recorded_by_name?: string; recorded_by_vendor_name?: string; created_at: string;
+  actions: ActionItem[] | null;
+}
+interface ActionItem {
+  id: string; title: string; assigned_to: string; priority: string;
+  status: string; due_date?: string; meeting_title?: string; meeting_date?: string;
+  description?: string;
+}
+interface Agreement {
+  id: string; file_name: string; uploaded_at: string; signed_at: string | null;
+  signed_by_name: string | null; notes?: string; created_at: string;
+}
 
 const STATUS_COLOR: Record<string, string> = {
   pending: 'bg-gray-100 text-gray-500',
@@ -57,7 +72,7 @@ export default function VendorDashboard() {
   const [activeProject, setActiveProject] = useState<Project | null>(null);
   const [docs, setDocs] = useState<VendorDoc[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'tasks' | 'progress' | 'documents'>('tasks');
+  const [tab, setTab] = useState<'tasks' | 'meetings' | 'progress' | 'documents'>('tasks');
   const [updating, setUpdating] = useState<string | null>(null);
 
   // Documents tab upload state
@@ -89,6 +104,24 @@ export default function VendorDashboard() {
   const [allProgress, setAllProgress] = useState<(ProgressEntry & { item_title?: string })[]>([]);
   const [allProgressLoading, setAllProgressLoading] = useState(false);
 
+  // Meetings tab state
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetingActions, setMeetingActions] = useState<ActionItem[]>([]);
+  const [meetingsLoading, setMeetingsLoading] = useState(false);
+  const [expandedMeeting, setExpandedMeeting] = useState<string | null>(null);
+  const [showMeetingForm, setShowMeetingForm] = useState(false);
+  const [meetingForm, setMeetingForm] = useState({ meeting_date: new Date().toISOString().slice(0,10), title: '', attendees: '', summary: '', decisions: '', next_steps: '' });
+  const [meetingActionRows, setMeetingActionRows] = useState<{ title: string; assigned_to: string; priority: string; due_date: string }[]>([]);
+  const [savingMeeting, setSavingMeeting] = useState(false);
+  const [meetingError, setMeetingError] = useState('');
+
+  // Agreement (Initial Agreement upload + franchisor signoff)
+  const [agreements, setAgreements] = useState<Agreement[]>([]);
+  const [agreementFileRef, setAgreementFileRef] = useState<HTMLInputElement | null>(null);
+  const [uploadingAgreement, setUploadingAgreement] = useState(false);
+  const [agreementError, setAgreementError] = useState('');
+  const [agreementOk, setAgreementOk] = useState('');
+
   function token() { return localStorage.getItem('vendor_token') || ''; }
   function logout() {
     ['vendor_token', 'vendor_name', 'vendor_company'].forEach(k => localStorage.removeItem(k));
@@ -106,6 +139,25 @@ export default function VendorDashboard() {
   useEffect(() => {
     if (tab === 'progress' && activeProject) loadAllProgress(activeProject.id);
   }, [tab, activeProject?.id]);
+
+  useEffect(() => {
+    if (tab === 'meetings' && activeProject) {
+      setMeetingsLoading(true);
+      Promise.all([
+        fetch(`${API}/api/v1/vendor/projects/${activeProject.id}/meetings`, { headers: { Authorization: `Bearer ${token()}` } }).then(r => r.ok ? r.json() : []),
+        fetch(`${API}/api/v1/vendor/projects/${activeProject.id}/actions`, { headers: { Authorization: `Bearer ${token()}` } }).then(r => r.ok ? r.json() : []),
+      ]).then(([m, a]) => { setMeetings(m); setMeetingActions(a); }).catch(() => {}).finally(() => setMeetingsLoading(false));
+    }
+  }, [tab, activeProject?.id]);
+
+  useEffect(() => {
+    if (activeProject) {
+      fetch(`${API}/api/v1/vendor/vendor-agreement/${activeProject.id}`, { headers: { Authorization: `Bearer ${token()}` } })
+        .then(r => r.ok ? r.json() : []).then(d => setAgreements(Array.isArray(d) ? d : [])).catch(() => {});
+    } else {
+      setAgreements([]);
+    }
+  }, [activeProject?.id]);
 
   async function loadProjects(t: string) {
     setLoading(true);
@@ -212,6 +264,46 @@ export default function VendorDashboard() {
         }
       }
     } catch {} finally { setSavingProgress(false); }
+  }
+
+  async function saveMeeting() {
+    if (!activeProject || !meetingForm.title.trim() || !meetingForm.summary.trim()) {
+      setMeetingError('Title and summary are required'); return;
+    }
+    setSavingMeeting(true); setMeetingError('');
+    try {
+      const r = await fetch(`${API}/api/v1/vendor/projects/${activeProject.id}/meetings`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...meetingForm, actions: meetingActionRows.filter(a => a.title.trim()) }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setMeetingError(d.error || 'Failed'); return; }
+      setMeetings(prev => [d, ...prev]);
+      if (d.actions?.length) setMeetingActions(prev => [...d.actions, ...prev]);
+      setShowMeetingForm(false);
+      setMeetingForm({ meeting_date: new Date().toISOString().slice(0,10), title: '', attendees: '', summary: '', decisions: '', next_steps: '' });
+      setMeetingActionRows([]);
+    } catch (e: any) { setMeetingError(e.message || 'Failed'); }
+    finally { setSavingMeeting(false); }
+  }
+
+  async function uploadAgreement() {
+    const file = agreementFileRef?.files?.[0];
+    if (!file || !activeProject) { setAgreementError('Please select a file'); return; }
+    setUploadingAgreement(true); setAgreementError(''); setAgreementOk('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await fetch(`${API}/api/v1/vendor/vendor-agreement/${activeProject.id}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token()}` }, body: fd,
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Upload failed');
+      setAgreements(prev => [d, ...prev]);
+      setAgreementOk('Agreement uploaded');
+      if (agreementFileRef) agreementFileRef.value = '';
+    } catch (e: any) { setAgreementError(e.message); } finally { setUploadingAgreement(false); }
   }
 
   async function saveDueDate(itemId: string) {
@@ -371,13 +463,69 @@ export default function VendorDashboard() {
 
             {/* Tabs */}
             <div className="flex border-b border-gray-100">
-              {(['tasks', 'progress', 'documents'] as const).map(t => (
+              {(['tasks', 'meetings', 'progress', 'documents'] as const).map(t => (
                 <button key={t} onClick={() => setTab(t)}
                   className={`px-5 py-2.5 text-sm font-semibold capitalize transition-colors border-b-2 -mb-px
                     ${tab === t ? 'border-amber-500 text-amber-700' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-                  {t === 'tasks' ? `Tasks (${myTasks.length})` : t === 'progress' ? 'View Progress' : `Documents (${docs.length})`}
+                  {t === 'tasks' ? `Tasks (${myTasks.length})`
+                    : t === 'meetings' ? `Meetings (${meetings.length})`
+                    : t === 'progress' ? 'View Progress'
+                    : `Documents (${docs.length})`}
                 </button>
               ))}
+            </div>
+
+            {/* ── Agreement card (pinned) ── */}
+            <div className="bg-white border border-gray-100 rounded-2xl p-5">
+              <div className="flex items-start justify-between mb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-gray-800">Initial Agreement</h3>
+                  <p className="text-xs text-gray-400 mt-0.5">Upload your signed engagement agreement. The franchisor countersigns it digitally once reviewed.</p>
+                </div>
+              </div>
+              {agreementError && <div className="bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-3"><p className="text-xs text-red-600">{agreementError}</p></div>}
+              {agreementOk && <div className="bg-green-50 border border-green-100 rounded-xl px-3 py-2 mb-3"><p className="text-xs text-green-700">{agreementOk}</p></div>}
+
+              {agreements.length === 0 ? (
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                  <input ref={setAgreementFileRef} type="file" accept=".pdf,.doc,.docx"
+                    className="hidden"
+                    onChange={e => { if (e.target.files?.[0]) uploadAgreement(); }}/>
+                  <button onClick={() => agreementFileRef?.click()}
+                    disabled={uploadingAgreement}
+                    className="px-4 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50"
+                    style={{ background: '#E8960C' }}>
+                    {uploadingAgreement ? 'Uploading...' : 'Upload Agreement'}
+                  </button>
+                  <p className="text-xs text-gray-400">No agreement uploaded yet. PDF or Word.</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {agreements.map(ag => (
+                    <div key={ag.id} className="border border-gray-100 rounded-xl px-4 py-3 flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-amber-50">
+                        <svg className="w-5 h-5" style={{ color: '#E8960C' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-gray-800 truncate">{ag.file_name}</p>
+                        <p className="text-[10px] text-gray-400 mt-0.5">Uploaded {formatDate(ag.created_at)}</p>
+                      </div>
+                      {ag.signed_at ? (
+                        <span className="text-[10px] px-2 py-1 rounded-full font-semibold bg-green-100 text-green-700 shrink-0">
+                          Signed by {ag.signed_by_name} on {formatDate(ag.signed_at)}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] px-2 py-1 rounded-full font-semibold bg-amber-100 text-amber-700 shrink-0">
+                          Awaiting franchisor signature
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {uploadingAgreement && <p className="text-xs text-gray-400 mt-2">Uploading...</p>}
             </div>
 
             {/* ── TASKS TAB ── */}
@@ -516,6 +664,158 @@ export default function VendorDashboard() {
               </div>
             )}
 
+            {/* ── MEETINGS TAB ── */}
+            {tab === 'meetings' && (
+              <div className="space-y-4">
+                {/* Open action items */}
+                <div className="bg-white border border-gray-100 rounded-2xl p-5">
+                  <h3 className="text-sm font-bold text-gray-800 mb-3">Open Action Items</h3>
+                  {meetingsLoading ? (
+                    <div className="flex justify-center py-6">
+                      <div className="w-5 h-5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: '#E8960C', borderTopColor: 'transparent' }}/>
+                    </div>
+                  ) : (() => {
+                    const openActions = meetingActions.filter(a => a.status === 'open' || a.status === 'in_progress');
+                    if (openActions.length === 0) {
+                      return <p className="text-xs text-gray-400">No open action items. They will appear here after meetings.</p>;
+                    }
+                    const mine = openActions.filter(a => a.assigned_to === 'vendor');
+                    const theirs = openActions.filter(a => a.assigned_to !== 'vendor');
+                    return (
+                      <div className="space-y-4">
+                        {mine.length > 0 && (
+                          <div>
+                            <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wide mb-2">Your Actions</p>
+                            <div className="space-y-1.5">
+                              {mine.map(a => (
+                                <div key={a.id} className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-amber-50/60 border border-amber-100">
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${a.priority === 'high' ? 'bg-red-400' : a.priority === 'medium' ? 'bg-amber-400' : 'bg-gray-300'}`}/>
+                                  <p className="flex-1 text-xs font-medium text-gray-800">{a.title}</p>
+                                  {a.due_date && <span className="text-[10px] text-amber-600 font-semibold">Due {formatDate(a.due_date)}</span>}
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white text-gray-500 font-semibold capitalize border border-gray-100">{a.status.replace('_',' ')}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {theirs.length > 0 && (
+                          <div>
+                            <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-2">Franchisor Actions</p>
+                            <div className="space-y-1.5">
+                              {theirs.map(a => (
+                                <div key={a.id} className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-gray-50 border border-gray-100">
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${a.priority === 'high' ? 'bg-red-400' : a.priority === 'medium' ? 'bg-amber-400' : 'bg-gray-300'}`}/>
+                                  <p className="flex-1 text-xs font-medium text-gray-700">{a.title}</p>
+                                  {a.due_date && <span className="text-[10px] text-gray-400 font-semibold">Due {formatDate(a.due_date)}</span>}
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white text-gray-500 font-semibold capitalize border border-gray-100">{a.status.replace('_',' ')}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* Record a meeting */}
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-gray-800">Meeting History</h3>
+                  <button onClick={() => { setShowMeetingForm(true); setMeetingError(''); }}
+                    className="px-4 py-2 rounded-xl text-white text-xs font-semibold"
+                    style={{ background: '#E8960C' }}>
+                    Record a Meeting
+                  </button>
+                </div>
+
+                {meetings.length === 0 && !meetingsLoading ? (
+                  <div className="text-center py-10 bg-white rounded-2xl border border-gray-100">
+                    <p className="text-sm text-gray-400">No meetings recorded yet.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {meetings.map(m => {
+                      const isOpen = expandedMeeting === m.id;
+                      return (
+                        <div key={m.id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
+                          <button onClick={() => setExpandedMeeting(isOpen ? null : m.id)}
+                            className="w-full px-4 py-3.5 flex items-start gap-3 text-left">
+                            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-amber-50 border border-amber-100">
+                              <svg className="w-4 h-4" style={{ color: '#E8960C' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                              </svg>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-sm font-semibold text-gray-900">{m.title}</p>
+                                {m.actions && m.actions.length > 0 && (
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-bold">
+                                    {m.actions.length} action{m.actions.length > 1 ? 's' : ''}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-gray-400 mt-0.5">
+                                {formatDate(m.meeting_date)}
+                                {m.recorded_by_vendor_name ? ` · recorded by ${m.recorded_by_vendor_name}` : m.recorded_by_name ? ` · recorded by ${m.recorded_by_name}` : ''}
+                              </p>
+                              {!isOpen && m.summary && (
+                                <p className="text-xs text-gray-500 mt-1 line-clamp-1">{m.summary}</p>
+                              )}
+                            </div>
+                            <svg className={`w-4 h-4 text-gray-300 mt-1 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                              fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7"/>
+                            </svg>
+                          </button>
+                          {isOpen && (
+                            <div className="px-4 pb-4 space-y-3 border-t border-gray-50 pt-3 ml-12">
+                              {m.attendees && (
+                                <div>
+                                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Attendees</p>
+                                  <p className="text-xs text-gray-700">{m.attendees}</p>
+                                </div>
+                              )}
+                              <div>
+                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Summary</p>
+                                <p className="text-xs text-gray-700 whitespace-pre-wrap">{m.summary}</p>
+                              </div>
+                              {m.decisions && (
+                                <div>
+                                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Decisions</p>
+                                  <p className="text-xs text-gray-700 whitespace-pre-wrap">{m.decisions}</p>
+                                </div>
+                              )}
+                              {m.next_steps && (
+                                <div>
+                                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Next Steps</p>
+                                  <p className="text-xs text-gray-700 whitespace-pre-wrap">{m.next_steps}</p>
+                                </div>
+                              )}
+                              {m.actions && m.actions.length > 0 && (
+                                <div>
+                                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Action Items</p>
+                                  <div className="space-y-1">
+                                    {m.actions.map(a => (
+                                      <div key={a.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-gray-50">
+                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${a.status === 'done' ? 'bg-green-400' : a.priority === 'high' ? 'bg-red-400' : 'bg-amber-400'}`}/>
+                                        <p className="flex-1 text-[11px] text-gray-700">{a.title}</p>
+                                        <span className="text-[9px] text-gray-400 capitalize">{a.assigned_to}</span>
+                                        {a.due_date && <span className="text-[9px] text-amber-600 font-semibold">{formatDate(a.due_date)}</span>}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* ── PROGRESS TAB ── */}
             {tab === 'progress' && (
               <div className="space-y-3">
@@ -645,6 +945,118 @@ export default function VendorDashboard() {
           </>
         )}
       </div>
+
+      {/* ── Record Meeting Modal ── */}
+      {showMeetingForm && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto">
+            <div className="flex items-start justify-between px-5 py-4 border-b border-gray-100 sticky top-0 bg-white">
+              <div>
+                <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Meeting Record</p>
+                <p className="text-sm font-bold text-gray-900">Record a Meeting</p>
+              </div>
+              <button onClick={() => setShowMeetingForm(false)} className="text-gray-400 hover:text-gray-600">
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+            <div className="px-5 py-4 space-y-3">
+              {meetingError && <div className="bg-red-50 border border-red-100 rounded-xl px-3 py-2"><p className="text-xs text-red-600">{meetingError}</p></div>}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-gray-600 block mb-1">Date *</label>
+                  <input type="date" value={meetingForm.meeting_date}
+                    onChange={e => setMeetingForm(f => ({ ...f, meeting_date: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm"/>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-gray-600 block mb-1">Attendees</label>
+                  <input value={meetingForm.attendees} placeholder="e.g. Dhwani, Karan"
+                    onChange={e => setMeetingForm(f => ({ ...f, attendees: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm"/>
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600 block mb-1">Title *</label>
+                <input value={meetingForm.title} placeholder="e.g. Week 3 Status Connect"
+                  onChange={e => setMeetingForm(f => ({ ...f, title: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm"/>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600 block mb-1">Summary *</label>
+                <textarea rows={3} value={meetingForm.summary} placeholder="What was discussed"
+                  onChange={e => setMeetingForm(f => ({ ...f, summary: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm resize-none"/>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600 block mb-1">Decisions</label>
+                <textarea rows={2} value={meetingForm.decisions}
+                  onChange={e => setMeetingForm(f => ({ ...f, decisions: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm resize-none"/>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600 block mb-1">Next Steps</label>
+                <textarea rows={2} value={meetingForm.next_steps}
+                  onChange={e => setMeetingForm(f => ({ ...f, next_steps: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm resize-none"/>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-gray-600">Action Items</label>
+                  <button onClick={() => setMeetingActionRows(r => [...r, { title: '', assigned_to: 'vendor', priority: 'medium', due_date: '' }])}
+                    className="text-[10px] px-2 py-1 rounded-lg font-semibold border border-gray-200 text-gray-600 hover:border-amber-300 hover:text-amber-700">
+                    + Add Action
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {meetingActionRows.map((row, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <input value={row.title} placeholder="Action item"
+                        onChange={e => setMeetingActionRows(r => r.map((x, j) => j === i ? { ...x, title: e.target.value } : x))}
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs"/>
+                      <select value={row.assigned_to}
+                        onChange={e => setMeetingActionRows(r => r.map((x, j) => j === i ? { ...x, assigned_to: e.target.value } : x))}
+                        className="px-2 py-1.5 rounded-lg border border-gray-200 text-xs">
+                        <option value="vendor">Vendor</option>
+                        <option value="franchisor">Franchisor</option>
+                      </select>
+                      <select value={row.priority}
+                        onChange={e => setMeetingActionRows(r => r.map((x, j) => j === i ? { ...x, priority: e.target.value } : x))}
+                        className="px-2 py-1.5 rounded-lg border border-gray-200 text-xs">
+                        <option value="low">Low</option>
+                        <option value="medium">Med</option>
+                        <option value="high">High</option>
+                      </select>
+                      <input type="date" value={row.due_date}
+                        onChange={e => setMeetingActionRows(r => r.map((x, j) => j === i ? { ...x, due_date: e.target.value } : x))}
+                        className="px-2 py-1.5 rounded-lg border border-gray-200 text-xs"/>
+                      <button onClick={() => setMeetingActionRows(r => r.filter((_, j) => j !== i))}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-red-500 hover:bg-red-50 shrink-0">
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="px-5 py-4 border-t border-gray-100 flex gap-2 sticky bottom-0 bg-white">
+              <button onClick={() => setShowMeetingForm(false)}
+                className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-600 font-semibold">
+                Cancel
+              </button>
+              <button onClick={saveMeeting} disabled={savingMeeting}
+                className="flex-1 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50"
+                style={{ background: '#E8960C' }}>
+                {savingMeeting ? 'Saving...' : 'Save Meeting'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Progress Drawer ── */}
       {progressItem && (

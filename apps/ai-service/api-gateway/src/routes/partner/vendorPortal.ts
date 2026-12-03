@@ -334,4 +334,179 @@ router.patch('/checklist/:itemId/due-date', async (req: Request, res: Response) 
   } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── GET /projects/:projectId/meetings — list meetings for a project ───────────
+router.get('/projects/:projectId/meetings', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const proj = await pool.query(
+      `SELECT id FROM franchise_projects WHERE id=$1 AND franchise_vendor_id=$2 AND deleted_at IS NULL`,
+      [req.params.projectId, vendorId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+
+    const r = await pool.query(
+      `SELECT m.*,
+              u.name  AS recorded_by_name,
+              fv.name AS recorded_by_vendor_name,
+              (SELECT json_agg(a ORDER BY a.created_at)
+               FROM franchise_project_actions a WHERE a.meeting_id = m.id) AS actions
+       FROM franchise_project_meetings m
+       LEFT JOIN users u ON u.id = m.recorded_by
+       LEFT JOIN franchise_vendors fv ON fv.id = m.recorded_by_vendor_id
+       WHERE m.project_id = $1
+       ORDER BY m.meeting_date DESC`,
+      [req.params.projectId]
+    );
+    return res.json(r.rows);
+  } catch (err) { console.error('[vendor/meetings GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /projects/:projectId/meetings — vendor records a meeting ─────────────
+router.post('/projects/:projectId/meetings', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const proj = await pool.query(
+      `SELECT fp.id, fp.franchise_id FROM franchise_projects fp WHERE fp.id=$1 AND fp.franchise_vendor_id=$2 AND fp.deleted_at IS NULL`,
+      [req.params.projectId, vendorId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+    const { franchise_id } = proj.rows[0];
+
+    const { meeting_date, title, attendees, summary, decisions, next_steps, actions } = req.body;
+    if (!meeting_date || !title?.trim() || !summary?.trim()) {
+      return res.status(400).json({ error: 'meeting_date, title and summary are required' });
+    }
+
+    const vendorRow = await pool.query('SELECT name FROM franchise_vendors WHERE id=$1', [vendorId]);
+    const vendorName = vendorRow.rows[0]?.name || 'Vendor';
+
+    const meeting = await pool.query(
+      `INSERT INTO franchise_project_meetings
+         (project_id, franchise_id, meeting_date, title, attendees, summary, decisions, next_steps,
+          recorded_by_vendor_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [req.params.projectId, franchise_id, meeting_date, title.trim(),
+       attendees || null, summary.trim(), decisions || null, next_steps || null, vendorId]
+    );
+    const meetingId = meeting.rows[0].id;
+
+    const insertedActions: any[] = [];
+    if (Array.isArray(actions) && actions.length > 0) {
+      for (const a of actions) {
+        if (!a.title?.trim()) continue;
+        const ar = await pool.query(
+          `INSERT INTO franchise_project_actions
+             (project_id, meeting_id, franchise_id, title, description, assigned_to, priority, due_date, created_by_vendor_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+          [req.params.projectId, meetingId, franchise_id, a.title.trim(), a.description || null,
+           a.assigned_to || 'vendor', a.priority || 'medium', a.due_date || null, vendorId]
+        );
+        insertedActions.push(ar.rows[0]);
+      }
+    }
+
+    // Activity log
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_vendor_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'MEETING_RECORDED','meeting',$3,$4)`,
+      [req.params.projectId, vendorId, meetingId, JSON.stringify({ title: title.trim(), meeting_date, by: vendorName })]
+    ).catch(() => {});
+
+    return res.status(201).json({ ...meeting.rows[0], actions: insertedActions, recorded_by_vendor_name: vendorName });
+  } catch (err) { console.error('[vendor/meetings POST]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── GET /projects/:projectId/actions — action items for the vendor ─────────────
+router.get('/projects/:projectId/actions', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const proj = await pool.query(
+      `SELECT id FROM franchise_projects WHERE id=$1 AND franchise_vendor_id=$2 AND deleted_at IS NULL`,
+      [req.params.projectId, vendorId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+
+    const r = await pool.query(
+      `SELECT a.*, m.title AS meeting_title, m.meeting_date
+       FROM franchise_project_actions a
+       LEFT JOIN franchise_project_meetings m ON m.id = a.meeting_id
+       WHERE a.project_id = $1
+       ORDER BY
+         CASE a.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,
+         a.due_date ASC NULLS LAST`,
+      [req.params.projectId]
+    );
+    return res.json(r.rows);
+  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── GET /vendor-agreement/:projectId — agreements for the project ─────────────
+router.get('/vendor-agreement/:projectId', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const proj = await pool.query(
+      `SELECT id FROM franchise_projects WHERE id=$1 AND franchise_vendor_id=$2 AND deleted_at IS NULL`,
+      [req.params.projectId, vendorId]
+    );
+    if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
+
+    const r = await pool.query(
+      `SELECT id, vendor_id, project_id, file_name, mime_type, file_size_bytes,
+              uploaded_at, signed_at, signed_by_name, notes, created_at
+       FROM franchise_vendor_agreements
+       WHERE project_id = $1
+       ORDER BY created_at DESC`,
+      [req.params.projectId]
+    );
+    return res.json(r.rows);
+  } catch (err) { console.error('[vendor-agreement GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── POST /vendor-agreement/:projectId — vendor uploads the Initial Agreement ──
+router.post('/vendor-agreement/:projectId', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const file = (req as any).file;
+    if (!file) return res.status(400).json({ error: 'No file uploaded' });
+
+    const proj = await pool.query(
+      `SELECT fp.id, fp.name, fp.franchise_id, fp.franchise_vendor_id FROM franchise_projects fp
+       WHERE fp.id=$1 AND fp.franchise_vendor_id=$2 AND fp.deleted_at IS NULL`,
+      [req.params.projectId, vendorId]
+    );
+    if (proj.rows.length === 0) {
+      fs.unlink(file.path, () => {});
+      return res.status(404).json({ error: 'Project not found' });
+    }
+
+    const relPath = path.relative(process.env.UPLOAD_DIR || './uploads', file.path);
+    const { notes } = req.body;
+
+    const result = await pool.query(
+      `INSERT INTO franchise_vendor_agreements
+         (vendor_id, project_id, franchise_id, file_name, file_path, mime_type, file_size_bytes,
+          uploaded_by_vendor_id, uploaded_at, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),$9)
+       RETURNING id, vendor_id, project_id, file_name, mime_type, file_size_bytes,
+                 uploaded_at, signed_at, signed_by_name, notes, created_at`,
+      [vendorId, req.params.projectId, proj.rows[0].franchise_id,
+       file.originalname, relPath, file.mimetype, file.size,
+       vendorId, notes || null]
+    );
+
+    // Activity log
+    pool.query(
+      `INSERT INTO franchise_project_activity (project_id, actor_vendor_id, action, entity_type, entity_id, details)
+       VALUES ($1,$2,'AGREEMENT_UPLOADED','agreement',$3,$4)`,
+      [req.params.projectId, vendorId, result.rows[0].id, JSON.stringify({ file_name: file.originalname })]
+    ).catch(() => {});
+
+    return res.status(201).json(result.rows[0]);
+  } catch (err: any) {
+    if ((req as any).file) fs.unlink((req as any).file.path, () => {});
+    console.error('[vendor-agreement POST]', err);
+    return res.status(500).json({ error: err.message || 'Upload failed' });
+  }
+});
+
 export default router;
