@@ -225,8 +225,8 @@ export default function PrincipalDashboard() {
             byClass={byClass}
           />
 
-          {/* ── Finance + Sections row (side by side on md+) ── */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* ── Finance + Sections row ── */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             {/* Finance at a Glance */}
             <Link href="/principal/finance"
               className="block bg-white rounded-2xl border border-neutral-200 shadow-sm p-4 hover:border-[#1B4332]/30 hover:shadow-md transition-all group">
@@ -243,7 +243,6 @@ export default function PrincipalDashboard() {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {/* Collected */}
                 <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
                   <div className="flex items-center gap-1.5 mb-1">
                     <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -257,7 +256,6 @@ export default function PrincipalDashboard() {
                       : '—'}
                   </p>
                 </div>
-                {/* Pending */}
                 <div className="bg-red-50 rounded-xl p-3 border border-red-100">
                   <div className="flex items-center gap-1.5 mb-1">
                     <Clock className="w-3.5 h-3.5 text-red-500 shrink-0" />
@@ -271,7 +269,6 @@ export default function PrincipalDashboard() {
                       : '—'}
                   </p>
                 </div>
-                {/* Expenses */}
                 <div className="bg-amber-50 rounded-xl p-3 border border-amber-100">
                   <div className="flex items-center gap-1.5 mb-1">
                     <TrendingDown className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -285,7 +282,6 @@ export default function PrincipalDashboard() {
                       : '—'}
                   </p>
                 </div>
-                {/* Net */}
                 <div className={`rounded-xl p-3 border ${financeGlance && financeGlance.net < 0 ? 'bg-red-50 border-red-100' : 'bg-[#1B4332]/5 border-[#1B4332]/10'}`}>
                   <div className="flex items-center gap-1.5 mb-1">
                     <DollarSign className={`w-3.5 h-3.5 shrink-0 ${financeGlance && financeGlance.net < 0 ? 'text-red-500' : 'text-[#1B4332]'}`} />
@@ -308,11 +304,11 @@ export default function PrincipalDashboard() {
             <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
           </div>
 
-          {/* ── Insights panel (full width — it's tall and dense) ── */}
+          {/* ── Insights panel (full width — accordion sections) ── */}
           <InsightsPanel token={token} />
 
-          {/* ── Coverage + Teacher Insights side by side on md+ ── */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* ── Coverage + Teacher Insights — items-start so neither stretches ── */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <CoverageChart sections={ctx.sections} byClass={byClass} />
             {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
               <TeacherInsights
