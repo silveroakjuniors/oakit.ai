@@ -225,127 +225,128 @@ export default function PrincipalDashboard() {
             byClass={byClass}
           />
 
-          {/* ── 2-column grid: left=main data, right=activity ── */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-
-            {/* Left column */}
-            <div className="space-y-4">
-              {/* ── Finance at a Glance strip ── */}
-              <Link href="/principal/finance"
-                className="block bg-white rounded-2xl border border-neutral-200 shadow-sm p-4 hover:border-[#1B4332]/30 hover:shadow-md transition-all group">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                      style={{ background: '#1B4332' }}>
-                      <DollarSign className="w-3.5 h-3.5 text-white" />
-                    </div>
-                    <p className="text-xs font-bold text-neutral-700 uppercase tracking-widest">Finance at a Glance</p>
+          {/* ── Finance + Sections row (side by side on md+) ── */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Finance at a Glance */}
+            <Link href="/principal/finance"
+              className="block bg-white rounded-2xl border border-neutral-200 shadow-sm p-4 hover:border-[#1B4332]/30 hover:shadow-md transition-all group">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                    style={{ background: '#1B4332' }}>
+                    <DollarSign className="w-3.5 h-3.5 text-white" />
                   </div>
-                  <span className="text-xs text-[#1B4332] font-semibold group-hover:underline">
-                    Full Finance Dashboard <ChevronRight className="w-3 h-3 inline" />
-                  </span>
+                  <p className="text-xs font-bold text-neutral-700 uppercase tracking-widest">Finance at a Glance</p>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {/* Collected */}
-                  <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Collected</span>
-                    </div>
-                    <p className="text-sm font-black text-emerald-700 truncate">
-                      {financeGlance
-                        ? (financeGlance.collected >= 100000
-                          ? `₹${(financeGlance.collected / 100000).toFixed(1)}L`
-                          : financeGlance.collected >= 1000
-                          ? `₹${(financeGlance.collected / 1000).toFixed(0)}K`
-                          : `₹${financeGlance.collected.toFixed(0)}`)
-                        : '—'}
-                    </p>
+                <span className="text-xs text-[#1B4332] font-semibold group-hover:underline flex items-center gap-0.5">
+                  Full Finance <ChevronRight className="w-3 h-3" />
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {/* Collected */}
+                <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Collected</span>
                   </div>
-                  {/* Pending */}
-                  <div className="bg-red-50 rounded-xl p-3 border border-red-100">
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <Clock className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Pending</span>
-                    </div>
-                    <p className="text-sm font-black text-red-600 truncate">
-                      {financeGlance
-                        ? (financeGlance.pending >= 100000
-                          ? `₹${(financeGlance.pending / 100000).toFixed(1)}L`
-                          : financeGlance.pending >= 1000
-                          ? `₹${(financeGlance.pending / 1000).toFixed(0)}K`
-                          : `₹${financeGlance.pending.toFixed(0)}`)
-                        : '—'}
-                    </p>
-                  </div>
-                  {/* Expenses */}
-                  <div className="bg-amber-50 rounded-xl p-3 border border-amber-100">
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <TrendingDown className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Expenses</span>
-                    </div>
-                    <p className="text-sm font-black text-amber-700 truncate">
-                      {financeGlance
-                        ? (financeGlance.expenses >= 100000
-                          ? `₹${(financeGlance.expenses / 100000).toFixed(1)}L`
-                          : financeGlance.expenses >= 1000
-                          ? `₹${(financeGlance.expenses / 1000).toFixed(0)}K`
-                          : `₹${financeGlance.expenses.toFixed(0)}`)
-                        : '—'}
-                    </p>
-                  </div>
-                  {/* Net */}
-                  <div className={`rounded-xl p-3 border ${financeGlance && financeGlance.net < 0 ? 'bg-red-50 border-red-100' : 'bg-[#1B4332]/5 border-[#1B4332]/10'}`}>
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <DollarSign className={`w-3.5 h-3.5 shrink-0 ${financeGlance && financeGlance.net < 0 ? 'text-red-500' : 'text-[#1B4332]'}`} />
-                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Net</span>
-                    </div>
-                    <p className={`text-sm font-black truncate ${financeGlance && financeGlance.net < 0 ? 'text-red-600' : 'text-[#1B4332]'}`}>
-                      {financeGlance
-                        ? (Math.abs(financeGlance.net) >= 100000
-                          ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net) / 100000).toFixed(1)}L`
-                          : Math.abs(financeGlance.net) >= 1000
-                          ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net) / 1000).toFixed(0)}K`
-                          : `${financeGlance.net < 0 ? '-' : '+'}₹${Math.abs(financeGlance.net).toFixed(0)}`)
-                        : '—'}
-                    </p>
-                  </div>
+                  <p className="text-sm font-black text-emerald-700">
+                    {financeGlance
+                      ? (financeGlance.collected >= 100000 ? `₹${(financeGlance.collected/100000).toFixed(1)}L`
+                        : financeGlance.collected >= 1000  ? `₹${(financeGlance.collected/1000).toFixed(0)}K`
+                        : `₹${financeGlance.collected.toFixed(0)}`)
+                      : '—'}
+                  </p>
                 </div>
-              </Link>
+                {/* Pending */}
+                <div className="bg-red-50 rounded-xl p-3 border border-red-100">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <Clock className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                    <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Pending</span>
+                  </div>
+                  <p className="text-sm font-black text-red-600">
+                    {financeGlance
+                      ? (financeGlance.pending >= 100000 ? `₹${(financeGlance.pending/100000).toFixed(1)}L`
+                        : financeGlance.pending >= 1000   ? `₹${(financeGlance.pending/1000).toFixed(0)}K`
+                        : `₹${financeGlance.pending.toFixed(0)}`)
+                      : '—'}
+                  </p>
+                </div>
+                {/* Expenses */}
+                <div className="bg-amber-50 rounded-xl p-3 border border-amber-100">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <TrendingDown className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Expenses</span>
+                  </div>
+                  <p className="text-sm font-black text-amber-700">
+                    {financeGlance
+                      ? (financeGlance.expenses >= 100000 ? `₹${(financeGlance.expenses/100000).toFixed(1)}L`
+                        : financeGlance.expenses >= 1000  ? `₹${(financeGlance.expenses/1000).toFixed(0)}K`
+                        : `₹${financeGlance.expenses.toFixed(0)}`)
+                      : '—'}
+                  </p>
+                </div>
+                {/* Net */}
+                <div className={`rounded-xl p-3 border ${financeGlance && financeGlance.net < 0 ? 'bg-red-50 border-red-100' : 'bg-[#1B4332]/5 border-[#1B4332]/10'}`}>
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <DollarSign className={`w-3.5 h-3.5 shrink-0 ${financeGlance && financeGlance.net < 0 ? 'text-red-500' : 'text-[#1B4332]'}`} />
+                    <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Net</span>
+                  </div>
+                  <p className={`text-sm font-black ${financeGlance && financeGlance.net < 0 ? 'text-red-600' : 'text-[#1B4332]'}`}>
+                    {financeGlance
+                      ? (Math.abs(financeGlance.net) >= 100000
+                        ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net)/100000).toFixed(1)}L`
+                        : Math.abs(financeGlance.net) >= 1000
+                        ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net)/1000).toFixed(0)}K`
+                        : `${financeGlance.net < 0 ? '-' : '+'}₹${Math.abs(financeGlance.net).toFixed(0)}`)
+                      : '—'}
+                  </p>
+                </div>
+              </div>
+            </Link>
 
-              <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
-              <BirthdayPanel birthdays={birthdays} token={token} />
+            {/* Sections drilldown */}
+            <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
+          </div>
+
+          {/* ── Insights panel (full width — it's tall and dense) ── */}
+          <InsightsPanel token={token} />
+
+          {/* ── Coverage + Teacher Insights side by side on md+ ── */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <CoverageChart sections={ctx.sections} byClass={byClass} />
+            {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
+              <TeacherInsights
+                engagement={engagement}
+                streaks={ctx.teacher_streaks}
+                schoolDays30d={schoolDays30d}
+              />
+            )}
+          </div>
+
+          {/* ── Social Media — full-width banner link ── */}
+          <a
+            href="/principal/social-media"
+            className="flex items-center gap-4 bg-white border border-neutral-200 rounded-2xl px-5 py-4 hover:border-[#1B4332]/40 hover:shadow-md transition-all group"
+          >
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{ background: '#1B4332' }}>
+              <Share2 className="w-5 h-5 text-white" />
             </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-neutral-800 group-hover:text-[#1B4332] transition-colors">Social Media</p>
+              <p className="text-xs text-neutral-500 mt-0.5">Approve pending posts, view published history, manage Instagram and Facebook platforms</p>
+            </div>
+            <ChevronRight className="w-5 h-5 text-neutral-300 group-hover:text-[#1B4332] shrink-0" />
+          </a>
 
-            {/* Right column */}
-            <div className="space-y-4">
-              <InsightsPanel token={token} />
-              {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
-                <TeacherInsights
-                  engagement={engagement}
-                  streaks={ctx.teacher_streaks}
-                  schoolDays30d={schoolDays30d}
-                />
-              )}
-              <CoverageChart sections={ctx.sections} byClass={byClass} />
-              {/* Social Media — brand colours, no pink/purple */}
-              <a
-                href="/principal/social-media"
-                className="flex items-center gap-3 bg-white border border-neutral-200 rounded-2xl px-4 py-3 hover:border-primary/40 hover:shadow-sm transition-all group"
-              >
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ background: '#1B4332' }}>
-                  <Share2 className="w-4 h-4 text-white" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-neutral-800 group-hover:text-primary transition-colors">Social Media</p>
-                  <p className="text-xs text-neutral-400 truncate">Approve posts, view history, manage platforms</p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-neutral-300 group-hover:text-primary shrink-0" />
-              </a>
+          {/* ── School Feed + Birthday side by side on md+ ── */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
               <SchoolFeedPanel token={token} maxPosts={3} />
             </div>
-
+            <div>
+              <BirthdayPanel birthdays={birthdays} token={token} />
+            </div>
           </div>
         </div>
       </div>
