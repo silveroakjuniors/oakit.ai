@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Share2, ChevronRight, Briefcase } from 'lucide-react';
+import { AlertTriangle, Share2, ChevronRight, Briefcase, TrendingUp, TrendingDown, DollarSign, Clock } from 'lucide-react';
+import Link from 'next/link';
 
 import { apiGet } from '@/lib/api';
 import { getToken, clearToken, getRoleRedirect } from '@/lib/auth';
-import FeeSummaryCard from '@/features/admin/fees/FeeSummaryCard';
 
 import HeroHeader             from './dashboard/HeroHeader';
 import SchoolHealthCharts     from './dashboard/SchoolHealthCharts';
@@ -15,7 +15,6 @@ import CoverageChart          from './dashboard/CoverageChart';
 import SectionsDrillDown      from './dashboard/SectionsDrillDown';
 import BirthdayPanel          from './dashboard/BirthdayPanel';
 import PendingApprovalsBanner from './dashboard/PendingApprovalsBanner';
-import FinanceSnapshot        from './dashboard/FinanceSnapshot';
 import SchoolFeedPanel        from './dashboard/SchoolFeedPanel';
 import InsightsPanel          from './dashboard/InsightsPanel';
 import OakieFloatingChat      from './dashboard/OakieFloatingChat';
@@ -39,6 +38,9 @@ export default function PrincipalDashboard() {
     concessions: 0, overrides: 0, cancellations: 0,
   });
   const [pendingLeave,     setPendingLeave]     = useState(0);
+  const [financeGlance,    setFinanceGlance]    = useState<{
+    collected: number; pending: number; expenses: number; net: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!token) { router.push('/login'); return; }
@@ -79,7 +81,7 @@ export default function PrincipalDashboard() {
     setInitialMessages([{ role: 'assistant', text: `${ctxData.greeting}${ctxData.thought_for_day ? `\n\n${ctxData.thought_for_day}` : ''}` }]);
 
     // Load everything else in parallel — all failures are silent
-    const [safetyData, bdData, engData, [conc, ovr, cncl], leaveData] = await Promise.all([
+    const [safetyData, bdData, engData, [conc, ovr, cncl], leaveData, revData, plData] = await Promise.all([
       apiGet<{ alerts: any[] }>('/api/v1/admin/audit/safety-alerts', token).catch(() => ({ alerts: [] })),
       apiGet<BirthdayKid[]>('/api/v1/principal/birthdays?days=7', token).catch(() => []),
       apiGet<{ teachers: EngagementTeacher[]; school_days_30d: number }>(
@@ -91,6 +93,10 @@ export default function PrincipalDashboard() {
         apiGet<any[]>('/api/v1/financial/payments/pending-cancellations', token).catch(() => []),
       ]),
       apiGet<any[]>('/api/v1/principal/hr/leave', token).catch(() => []),
+      apiGet<{ total_collected: number; total_pending: number }>('/api/v1/financial/reports/revenue', token).catch(() => null),
+      apiGet<{ total_income: number; total_expenses: number; net_profit: number }>(
+        `/api/v1/financial/reports/profit-loss?from=${new Date().getFullYear()}-01-01`, token
+      ).catch(() => null),
     ]);
 
     setSafetyAlerts(safetyData.alerts || []);
@@ -107,6 +113,12 @@ export default function PrincipalDashboard() {
     setPendingLeave(Array.isArray(leaveData)
       ? leaveData.filter((l: any) => l.status === 'pending').length
       : 0);
+    setFinanceGlance(revData || plData ? {
+      collected: parseFloat(String(revData?.total_collected ?? 0)),
+      pending:   parseFloat(String(revData?.total_pending   ?? 0)),
+      expenses:  parseFloat(String(plData?.total_expenses   ?? 0)),
+      net:       parseFloat(String(plData?.net_profit       ?? 0)),
+    } : null);
 
     setLoading(false);
     })();
@@ -218,8 +230,89 @@ export default function PrincipalDashboard() {
 
             {/* Left column */}
             <div className="space-y-4">
-              <FinanceSnapshot token={token} />
-              <FeeSummaryCard token={token} />
+              {/* ── Finance at a Glance strip ── */}
+              <Link href="/principal/finance"
+                className="block bg-white rounded-2xl border border-neutral-200 shadow-sm p-4 hover:border-[#1B4332]/30 hover:shadow-md transition-all group">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ background: '#1B4332' }}>
+                      <DollarSign className="w-3.5 h-3.5 text-white" />
+                    </div>
+                    <p className="text-xs font-bold text-neutral-700 uppercase tracking-widest">Finance at a Glance</p>
+                  </div>
+                  <span className="text-xs text-[#1B4332] font-semibold group-hover:underline">
+                    Full Finance Dashboard <ChevronRight className="w-3 h-3 inline" />
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {/* Collected */}
+                  <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Collected</span>
+                    </div>
+                    <p className="text-sm font-black text-emerald-700 truncate">
+                      {financeGlance
+                        ? (financeGlance.collected >= 100000
+                          ? `₹${(financeGlance.collected / 100000).toFixed(1)}L`
+                          : financeGlance.collected >= 1000
+                          ? `₹${(financeGlance.collected / 1000).toFixed(0)}K`
+                          : `₹${financeGlance.collected.toFixed(0)}`)
+                        : '—'}
+                    </p>
+                  </div>
+                  {/* Pending */}
+                  <div className="bg-red-50 rounded-xl p-3 border border-red-100">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <Clock className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Pending</span>
+                    </div>
+                    <p className="text-sm font-black text-red-600 truncate">
+                      {financeGlance
+                        ? (financeGlance.pending >= 100000
+                          ? `₹${(financeGlance.pending / 100000).toFixed(1)}L`
+                          : financeGlance.pending >= 1000
+                          ? `₹${(financeGlance.pending / 1000).toFixed(0)}K`
+                          : `₹${financeGlance.pending.toFixed(0)}`)
+                        : '—'}
+                    </p>
+                  </div>
+                  {/* Expenses */}
+                  <div className="bg-amber-50 rounded-xl p-3 border border-amber-100">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <TrendingDown className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Expenses</span>
+                    </div>
+                    <p className="text-sm font-black text-amber-700 truncate">
+                      {financeGlance
+                        ? (financeGlance.expenses >= 100000
+                          ? `₹${(financeGlance.expenses / 100000).toFixed(1)}L`
+                          : financeGlance.expenses >= 1000
+                          ? `₹${(financeGlance.expenses / 1000).toFixed(0)}K`
+                          : `₹${financeGlance.expenses.toFixed(0)}`)
+                        : '—'}
+                    </p>
+                  </div>
+                  {/* Net */}
+                  <div className={`rounded-xl p-3 border ${financeGlance && financeGlance.net < 0 ? 'bg-red-50 border-red-100' : 'bg-[#1B4332]/5 border-[#1B4332]/10'}`}>
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <DollarSign className={`w-3.5 h-3.5 shrink-0 ${financeGlance && financeGlance.net < 0 ? 'text-red-500' : 'text-[#1B4332]'}`} />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide truncate">Net</span>
+                    </div>
+                    <p className={`text-sm font-black truncate ${financeGlance && financeGlance.net < 0 ? 'text-red-600' : 'text-[#1B4332]'}`}>
+                      {financeGlance
+                        ? (Math.abs(financeGlance.net) >= 100000
+                          ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net) / 100000).toFixed(1)}L`
+                          : Math.abs(financeGlance.net) >= 1000
+                          ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net) / 1000).toFixed(0)}K`
+                          : `${financeGlance.net < 0 ? '-' : '+'}₹${Math.abs(financeGlance.net).toFixed(0)}`)
+                        : '—'}
+                    </p>
+                  </div>
+                </div>
+              </Link>
+
               <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
               <BirthdayPanel birthdays={birthdays} token={token} />
             </div>
