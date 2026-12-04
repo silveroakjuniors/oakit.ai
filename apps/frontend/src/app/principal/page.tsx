@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Share2, ChevronRight, Briefcase } from 'lucide-react';
 
 import { apiGet } from '@/lib/api';
 import { getToken, clearToken, getRoleRedirect } from '@/lib/auth';
@@ -38,6 +38,7 @@ export default function PrincipalDashboard() {
   const [pendingApprovals, setPendingApprovals] = useState<PendingApprovals>({
     concessions: 0, overrides: 0, cancellations: 0,
   });
+  const [pendingLeave,     setPendingLeave]     = useState(0);
 
   useEffect(() => {
     if (!token) { router.push('/login'); return; }
@@ -78,7 +79,7 @@ export default function PrincipalDashboard() {
     setInitialMessages([{ role: 'assistant', text: `${ctxData.greeting}${ctxData.thought_for_day ? `\n\n${ctxData.thought_for_day}` : ''}` }]);
 
     // Load everything else in parallel — all failures are silent
-    const [safetyData, bdData, engData, [conc, ovr, cncl]] = await Promise.all([
+    const [safetyData, bdData, engData, [conc, ovr, cncl], leaveData] = await Promise.all([
       apiGet<{ alerts: any[] }>('/api/v1/admin/audit/safety-alerts', token).catch(() => ({ alerts: [] })),
       apiGet<BirthdayKid[]>('/api/v1/principal/birthdays?days=7', token).catch(() => []),
       apiGet<{ teachers: EngagementTeacher[]; school_days_30d: number }>(
@@ -89,6 +90,7 @@ export default function PrincipalDashboard() {
         apiGet<any[]>('/api/v1/financial/payments/pending-overrides', token).catch(() => []),
         apiGet<any[]>('/api/v1/financial/payments/pending-cancellations', token).catch(() => []),
       ]),
+      apiGet<any[]>('/api/v1/principal/hr/leave', token).catch(() => []),
     ]);
 
     setSafetyAlerts(safetyData.alerts || []);
@@ -102,6 +104,9 @@ export default function PrincipalDashboard() {
       overrides:     Array.isArray(ovr)  ? ovr.length  : 0,
       cancellations: Array.isArray(cncl) ? cncl.length : 0,
     });
+    setPendingLeave(Array.isArray(leaveData)
+      ? leaveData.filter((l: any) => l.status === 'pending').length
+      : 0);
 
     setLoading(false);
     })();
@@ -159,146 +164,96 @@ export default function PrincipalDashboard() {
         pendingCount={pendingTotal}
       />
 
-      {/* ── Responsive body ── */}
-      {/* Mobile: single column scroll | lg: 2 cols | xl: 3 cols */}
+      {/* ── Dashboard body — responsive 2-col grid ── */}
       <div className="flex-1 overflow-y-auto">
-        <div className="flex flex-col xl:flex-row min-h-full">
+        <div className="max-w-7xl mx-auto px-4 py-5 space-y-4">
 
-          {/* ════ LEFT + CENTRE merged on mobile, split on lg ════ */}
-          <div className="flex flex-col lg:flex-row flex-1 min-w-0">
-
-            {/* ── LEFT COLUMN ── */}
-            <div className="flex-1 min-w-0 p-4 space-y-4">
-
-              {/* Safety alerts */}
-              {safetyAlerts.length > 0 && (
-                <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-4 flex items-start gap-3 widget-enter widget-enter-1 widget-alert">
-                  <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-bold text-red-800">
-                      {safetyAlerts.length} Content Alert{safetyAlerts.length > 1 ? 's' : ''}
-                    </p>
-                    <p className="text-xs text-red-600 mt-0.5">Review in Admin → Audit Log</p>
-                  </div>
-                </div>
-              )}
-
-              <div className="widget-enter widget-enter-1">
-                <PendingApprovalsBanner pending={pendingApprovals} />
-              </div>
-
-              <div className="widget-enter widget-enter-2">
-                <SchoolHealthCharts
-                  ctx={ctx}
-                  avgCovPct={avgCovPct}
-                  attPct={attPct}
-                  planPct={planPct}
-                  byClass={byClass}
-                />
-              </div>
-
-              <div className="widget-enter widget-enter-3">
-                <FinanceSnapshot token={token} />
-              </div>
-
-              <div className="widget-enter widget-enter-4">
-                <FeeSummaryCard token={token} />
-              </div>
-
-              <div className="widget-enter widget-enter-5">
-                <BirthdayPanel birthdays={birthdays} token={token} />
-              </div>
-
-              {/* On mobile: show centre-column content inline */}
-              <div className="lg:hidden space-y-4">
-                {/* Social Media quick-access — mobile */}
-                <a
-                  href="/principal/social-media"
-                  className="flex items-center gap-3 bg-gradient-to-r from-pink-50 to-purple-50 border border-pink-200 rounded-2xl px-4 py-3 hover:shadow-md transition-shadow group"
-                >
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 flex items-center justify-center shrink-0">
-                    <svg viewBox="0 0 24 24" className="w-5 h-5 fill-white" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/>
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-neutral-800">Social Media</p>
-                    <p className="text-xs text-neutral-500">Approve posts, manage platforms</p>
-                  </div>
-                  <svg className="w-4 h-4 text-neutral-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7"/></svg>
-                </a>
-                <InsightsPanel token={token} />
-                {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
-                  <TeacherInsights
-                    engagement={engagement}
-                    streaks={ctx.teacher_streaks}
-                    schoolDays30d={schoolDays30d}
-                  />
-                )}
-                <CoverageChart sections={ctx.sections} byClass={byClass} />
-                <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
-              </div>
-
-              {/* On mobile: show feed inline */}
-              <div className="xl:hidden">
-                <SchoolFeedPanel token={token} maxPosts={3} />
-              </div>
-
-            </div>
-
-            {/* ── CENTRE COLUMN (lg+) ── */}
-            <div
-              className="hidden lg:flex flex-col overflow-y-auto shrink-0 p-4 space-y-4 border-l border-neutral-200/70"
-              style={{ width: 380 }}
-            >
-              <div className="widget-enter widget-enter-1">
-                <InsightsPanel token={token} />
-              </div>
-              {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
-                <div className="widget-enter widget-enter-2">
-                  <TeacherInsights
-                    engagement={engagement}
-                    streaks={ctx.teacher_streaks}
-                    schoolDays30d={schoolDays30d}
-                  />
-                </div>
-              )}
-              <div className="widget-enter widget-enter-3">
-                <CoverageChart sections={ctx.sections} byClass={byClass} />
-              </div>
-              <div className="widget-enter widget-enter-4">
-                <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
+          {/* ── Top priority strip: alerts + pending ── */}
+          {safetyAlerts.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-bold text-red-800">
+                  {safetyAlerts.length} Content Alert{safetyAlerts.length > 1 ? 's' : ''}
+                </p>
+                <p className="text-xs text-red-600 mt-0.5">
+                  <a href="/admin/audit" className="underline hover:text-red-700">Review in Audit Log</a>
+                </p>
               </div>
             </div>
+          )}
 
-          </div>
+          <PendingApprovalsBanner pending={pendingApprovals} />
 
-          {/* ── RIGHT COLUMN — feed (xl+) ── */}
-          <div
-            className="hidden xl:flex flex-col overflow-y-auto shrink-0 border-l border-neutral-200/70 p-4 space-y-4"
-            style={{ width: 340 }}
-          >
-            {/* Social Media quick-access card */}
-            <a
-              href="/principal/social-media"
-              className="flex items-center gap-3 bg-gradient-to-r from-pink-50 to-purple-50 border border-pink-200 rounded-2xl px-4 py-3 hover:shadow-md transition-shadow group"
-            >
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 24 24" className="w-5 h-5 fill-white" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/>
-                </svg>
+          {/* Leave approval quick-entry */}
+          {pendingLeave > 0 && (
+            <a href="/principal/hr"
+              className="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 hover:bg-amber-100/60 transition-colors">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
+                  <Briefcase className="w-4 h-4 text-amber-700" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-amber-800">
+                    {pendingLeave} Leave Request{pendingLeave !== 1 ? 's' : ''} Pending
+                  </p>
+                  <p className="text-xs text-amber-600">Tap to review and approve</p>
+                </div>
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-neutral-800 group-hover:text-primary transition-colors">Social Media</p>
-                <p className="text-xs text-neutral-500 truncate">Approve posts, view history, manage platforms</p>
-              </div>
-              <svg className="w-4 h-4 text-neutral-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7"/></svg>
+              <ChevronRight className="w-4 h-4 text-amber-400" />
             </a>
-            <div className="widget-enter widget-enter-1">
+          )}
+
+          {/* ── School Health (key metrics) ── */}
+          <SchoolHealthCharts
+            ctx={ctx}
+            avgCovPct={avgCovPct}
+            attPct={attPct}
+            planPct={planPct}
+            byClass={byClass}
+          />
+
+          {/* ── 2-column grid: left=main data, right=activity ── */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+            {/* Left column */}
+            <div className="space-y-4">
+              <FinanceSnapshot token={token} />
+              <FeeSummaryCard token={token} />
+              <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
+              <BirthdayPanel birthdays={birthdays} token={token} />
+            </div>
+
+            {/* Right column */}
+            <div className="space-y-4">
+              <InsightsPanel token={token} />
+              {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
+                <TeacherInsights
+                  engagement={engagement}
+                  streaks={ctx.teacher_streaks}
+                  schoolDays30d={schoolDays30d}
+                />
+              )}
+              <CoverageChart sections={ctx.sections} byClass={byClass} />
+              {/* Social Media — brand colours, no pink/purple */}
+              <a
+                href="/principal/social-media"
+                className="flex items-center gap-3 bg-white border border-neutral-200 rounded-2xl px-4 py-3 hover:border-primary/40 hover:shadow-sm transition-all group"
+              >
+                <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ background: '#1B4332' }}>
+                  <Share2 className="w-4 h-4 text-white" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-neutral-800 group-hover:text-primary transition-colors">Social Media</p>
+                  <p className="text-xs text-neutral-400 truncate">Approve posts, view history, manage platforms</p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-neutral-300 group-hover:text-primary shrink-0" />
+              </a>
               <SchoolFeedPanel token={token} maxPosts={3} />
             </div>
-          </div>
 
+          </div>
         </div>
       </div>
 
@@ -307,3 +262,4 @@ export default function PrincipalDashboard() {
     </div>
   );
 }
+

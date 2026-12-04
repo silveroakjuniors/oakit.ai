@@ -128,8 +128,8 @@ export default function AdminHomeworkPage() {
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} angle={-20} textAnchor="end" height={50} />
                     <YAxis tick={{ fontSize: 10 }} />
                     <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }} />
-                    <Bar dataKey="Completed" fill="#10b981" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="Partial" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Completed" fill="#1B4332" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Partial" fill="#E8960C" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="Not Done" fill="#f87171" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>

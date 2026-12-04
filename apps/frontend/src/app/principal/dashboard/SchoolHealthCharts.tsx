@@ -68,7 +68,7 @@ function AttendanceDrillDown({
                     `${v} students (${p.payload.full})`,
                     name === 'present' ? 'Present' : 'Absent',
                   ]} />
-                <Bar dataKey="present" name="Present" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="present" name="Present" fill="#1B4332" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="absent"  name="Absent"  fill="#f87171" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -89,7 +89,7 @@ function AttendanceDrillDown({
                     </div>
                     <div className="w-full bg-neutral-200 rounded-full h-1.5 overflow-hidden">
                       <div className="h-1.5 rounded-full transition-all"
-                        style={{ width: `${pct}%`, background: pct >= 80 ? '#10b981' : pct >= 60 ? '#f59e0b' : '#f87171' }} />
+                        style={{ width: `${pct}%`, background: pct >= 80 ? '#1B4332' : pct >= 60 ? '#E8960C' : '#ef4444' }} />
                     </div>
                     <p className="text-[9px] text-neutral-400 mt-0.5">
                       {c.present} present · {c.absent} absent · {c.total} total
@@ -123,7 +123,7 @@ export default function SchoolHealthCharts({ ctx, avgCovPct, attPct, planPct, by
 
   // Attendance pie (for the clickable card)
   const attPie = [
-    { name: 'Present',    value: ctx.summary.total_present,  color: '#10b981' },
+    { name: 'Present',    value: ctx.summary.total_present,  color: '#1B4332' },
     { name: 'Absent',     value: ctx.summary.total_absent,   color: '#f87171' },
     {
       name: 'Not Marked',
@@ -141,25 +141,25 @@ export default function SchoolHealthCharts({ ctx, avgCovPct, attPct, planPct, by
     {
       label: 'Curriculum', value: avgCovPct,
       sub: 'avg coverage',
-      color: '#10b981', track: '#d1fae5',
+      color: '#1B4332', track: '#E8960C20',
       href: '/principal/coverage',
     },
     {
       label: 'Att. Submitted', value: attPct,
       sub: `${ctx.summary.attendance_submitted}/${totalSections}`,
-      color: '#6366f1', track: '#e0e7ff',
+      color: '#E8960C', track: '#E8960C20',
       href: '/principal/attendance',
     },
     {
       label: 'Plans Done', value: planPct,
       sub: `${ctx.summary.plans_completed ?? 0}/${totalSections}`,
-      color: '#f59e0b', track: '#fef3c7',
+      color: '#2d6a4f', track: '#1B433220',
       href: '/principal/teachers',
     },
     {
       label: 'Homework', value: hwPct,
       sub: `${ctx.summary.homework_sent ?? 0}/${totalSections}`,
-      color: '#38bdf8', track: '#e0f2fe',
+      color: '#1B4332', track: '#1B433220',
       href: '/principal/teachers',
     },
   ];
