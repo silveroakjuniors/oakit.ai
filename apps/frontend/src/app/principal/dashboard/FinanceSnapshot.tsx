@@ -14,8 +14,9 @@ interface MonthlyRow  { month: string; total: string; count: string; }
 interface ClassRow    { class_name: string; total_collected: string; total_pending: string; }
 
 function fmt(n: number) {
-  if (n >= 10_00_000) return `₹${(n / 10_00_000).toFixed(1)}L`;
-  if (n >= 1_000)     return `₹${(n / 1_000).toFixed(0)}K`;
+  if (n >= 1_00_00_000) return `₹${(n / 1_00_00_000).toFixed(2)}Cr`;
+  if (n >= 10_00_000)   return `₹${(n / 10_00_000).toFixed(1)}L`;
+  if (n >= 1_000)       return `₹${(n / 1_000).toFixed(0)}K`;
   return `₹${n.toFixed(0)}`;
 }
 
@@ -111,13 +112,13 @@ export default function FinanceSnapshot({ token }: Props) {
       {/* KPI row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {kpis.map(k => (
-          <div key={k.label} className={`${k.bg} rounded-2xl p-3 border border-white`}>
+          <div key={k.label} className={`${k.bg} rounded-2xl p-3 border border-white overflow-hidden`}>
             <div className="flex items-center justify-between mb-1">
-              <k.Icon className="w-4 h-4" style={{ color: k.color }} />
-              <span className="text-[9px] text-neutral-400 uppercase tracking-wide">{k.label}</span>
+              <k.Icon className="w-4 h-4 shrink-0" style={{ color: k.color }} />
+              <span className="text-[9px] text-neutral-400 uppercase tracking-wide truncate ml-1">{k.label}</span>
             </div>
-            <p className="text-lg font-black leading-none" style={{ color: k.color }}>{k.value}</p>
-            <p className="text-[9px] text-neutral-500 mt-0.5">{k.sub}</p>
+            <p className="text-base font-black leading-tight truncate" style={{ color: k.color }}>{k.value}</p>
+            <p className="text-[9px] text-neutral-500 mt-0.5 truncate">{k.sub}</p>
           </div>
         ))}
       </div>
@@ -128,13 +129,13 @@ export default function FinanceSnapshot({ token }: Props) {
         {/* Monthly collection area chart */}
         <div className="sm:col-span-2 bg-white rounded-2xl border border-neutral-100 shadow-sm p-4">
           <p className="text-xs font-bold text-neutral-500 uppercase tracking-widest mb-3">Monthly Collections {new Date().getFullYear()}</p>
-          <div style={{ height: 130 }}>
-            <ResponsiveContainer width="100%" height="100%">
+          <div style={{ height: 140, minHeight: 140, overflow: 'hidden' }}>
+            <ResponsiveContainer width="100%" height={140}>
               <AreaChart data={areaData} margin={{ top: 4, right: 4, left: -28, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#10b981" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                    <stop offset="5%"  stopColor="#1B4332" stopOpacity={0.25} />
+                    <stop offset="95%" stopColor="#1B4332" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
@@ -144,8 +145,8 @@ export default function FinanceSnapshot({ token }: Props) {
                   contentStyle={{ fontSize: 11, borderRadius: 8 }}
                   formatter={(v: any) => [fmt(v), 'Collected']}
                 />
-                <Area type="monotone" dataKey="amount" stroke="#10b981" strokeWidth={2}
-                  fill="url(#colGrad)" dot={{ r: 2, fill: '#10b981' }} />
+                <Area type="monotone" dataKey="amount" stroke="#1B4332" strokeWidth={2}
+                  fill="url(#colGrad)" dot={{ r: 2, fill: '#1B4332' }} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -155,27 +156,27 @@ export default function FinanceSnapshot({ token }: Props) {
         <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm p-4">
           <p className="text-xs font-bold text-neutral-500 uppercase tracking-widest mb-2">Fee Health</p>
           {pieFee.length > 0 ? (
-            <div className="flex items-center gap-4">
-              <div style={{ width: 90, height: 90 }} className="shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={pieFee} cx="50%" cy="50%" innerRadius={24} outerRadius={40}
+            <div className="flex items-center gap-3">
+              <div style={{ width: 84, height: 84, minWidth: 84, overflow: 'hidden' }} className="shrink-0">
+                <ResponsiveContainer width={84} height={84}>
+                  <PieChart width={84} height={84}>
+                    <Pie data={pieFee} cx="50%" cy="50%" innerRadius={22} outerRadius={36}
                       dataKey="value" startAngle={90} endAngle={-270}>
-                      {pieFee.map((e, i) => <Cell key={i} fill={e.color} />)}
+                      {pieFee.map((e, i) => <Cell key={i} fill={i === 0 ? '#1B4332' : '#ef4444'} />)}
                     </Pie>
                     <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }}
                       formatter={(v: any) => [fmt(v), '']} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <div className="flex flex-col gap-1.5 flex-1">
-                {pieFee.map(d => (
-                  <div key={d.name} className="flex items-center justify-between">
+              <div className="flex flex-col gap-1.5 min-w-0 flex-1 overflow-hidden">
+                {pieFee.map((d, i) => (
+                  <div key={d.name} className="flex flex-col gap-0.5">
                     <div className="flex items-center gap-1.5">
-                      <div className="w-2 h-2 rounded-full" style={{ background: d.color }} />
-                      <span className="text-[10px] text-neutral-600">{d.name}</span>
+                      <div className="w-2 h-2 rounded-full shrink-0" style={{ background: i === 0 ? '#1B4332' : '#ef4444' }} />
+                      <span className="text-[10px] text-neutral-600 truncate">{d.name}</span>
                     </div>
-                    <span className="text-[10px] font-bold text-neutral-800">{fmt(d.value)}</span>
+                    <span className="text-[10px] font-bold text-neutral-800 pl-3.5 truncate">{fmt(d.value)}</span>
                   </div>
                 ))}
               </div>
@@ -192,16 +193,16 @@ export default function FinanceSnapshot({ token }: Props) {
           {classBar.length > 0 && (
             <div className="sm:col-span-2 bg-white rounded-2xl border border-neutral-100 shadow-sm p-4">
               <p className="text-xs font-bold text-neutral-500 uppercase tracking-widest mb-3">Class-wise Collection</p>
-              <div style={{ height: 120 }}>
-                <ResponsiveContainer width="100%" height="100%">
+              <div style={{ height: 120, minHeight: 120, overflow: 'hidden' }}>
+                <ResponsiveContainer width="100%" height={120}>
                   <BarChart data={classBar} margin={{ top: 0, right: 4, left: -28, bottom: 0 }} barSize={10}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
                     <XAxis dataKey="name" tick={{ fontSize: 9 }} />
                     <YAxis tick={{ fontSize: 9 }} tickFormatter={v => v >= 1000 ? `${(v/1000).toFixed(0)}K` : v} />
                     <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }}
                       formatter={(v: any, name: any) => [fmt(v), name === 'collected' ? 'Collected' : 'Pending']} />
-                    <Bar dataKey="collected" fill="#10b981" radius={[3, 3, 0, 0]} />
-                    <Bar dataKey="pending"   fill="#f87171" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="collected" fill="#1B4332" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="pending"   fill="#ef4444" radius={[3, 3, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -210,33 +211,33 @@ export default function FinanceSnapshot({ token }: Props) {
           {piePL.length > 0 && (
             <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm p-4">
               <p className="text-xs font-bold text-neutral-500 uppercase tracking-widest mb-2">Income vs Expenses</p>
-              <div className="flex items-center gap-4">
-                <div style={{ width: 90, height: 90 }} className="shrink-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
+              <div className="flex items-center gap-3">
+                <div style={{ width: 90, height: 90, minWidth: 90, overflow: 'hidden' }} className="shrink-0">
+                  <ResponsiveContainer width={90} height={90}>
+                    <PieChart width={90} height={90}>
                       <Pie data={piePL} cx="50%" cy="50%" innerRadius={24} outerRadius={40}
                         dataKey="value" startAngle={90} endAngle={-270}>
-                        {piePL.map((e, i) => <Cell key={i} fill={e.color} />)}
+                        {piePL.map((e, i) => <Cell key={i} fill={i === 0 ? '#1B4332' : '#E8960C'} />)}
                       </Pie>
                       <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }}
                         formatter={(v: any) => [fmt(v), '']} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="flex flex-col gap-1.5 flex-1">
-                  {piePL.map(d => (
-                    <div key={d.name} className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-2 h-2 rounded-full" style={{ background: d.color }} />
-                        <span className="text-[10px] text-neutral-600">{d.name}</span>
+                <div className="flex flex-col gap-1.5 flex-1 min-w-0 overflow-hidden">
+                  {piePL.map((d, i) => (
+                    <div key={d.name} className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="w-2 h-2 rounded-full shrink-0" style={{ background: i === 0 ? '#1B4332' : '#E8960C' }} />
+                        <span className="text-[10px] text-neutral-600 truncate">{d.name}</span>
                       </div>
-                      <span className="text-[10px] font-bold text-neutral-800">{fmt(d.value)}</span>
+                      <span className="text-[10px] font-bold text-neutral-800 shrink-0 ml-1">{fmt(d.value)}</span>
                     </div>
                   ))}
                   <div className="pt-1 border-t border-neutral-100 flex items-center justify-between">
                     <span className="text-[10px] font-bold text-neutral-600">Net</span>
-                    <span className={`text-[10px] font-black ${netProfit >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                      {fmt(Math.abs(netProfit))} {netProfit >= 0 ? '▲' : '▼'}
+                    <span className={`text-[10px] font-black ${netProfit >= 0 ? 'text-[#1B4332]' : 'text-red-500'}`}>
+                      {fmt(Math.abs(netProfit))} {netProfit >= 0 ? '+' : '-'}
                     </span>
                   </div>
                 </div>

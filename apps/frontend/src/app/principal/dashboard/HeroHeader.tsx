@@ -17,8 +17,8 @@ export default function HeroHeader({ ctx, todayLabel, onSignOut, pendingCount }:
     : 0;
 
   const stats = [
-    { label: 'Students',  value: ctx.summary.total_students, sub: `${ctx.summary.total_sections} sections`, color: '#74c69d' },
-    { label: 'Present',   value: ctx.summary.total_present,  sub: `${attendancePct}% today`,                color: '#4ade80' },
+    { label: 'Students',  value: ctx.summary.total_students, sub: `${ctx.summary.total_sections} sections`, color: '#E8960C' },
+    { label: 'Present',   value: ctx.summary.total_present,  sub: `${attendancePct}% today`,                color: '#1B4332' },
     { label: 'Absent',    value: ctx.summary.total_absent,   sub: 'follow up',                              color: '#f87171' },
   ];
 

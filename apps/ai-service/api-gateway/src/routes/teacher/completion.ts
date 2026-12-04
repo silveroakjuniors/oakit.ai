@@ -5,7 +5,7 @@ import { getTeacherSections } from '../../lib/teacherSection';
 import { getToday } from '../../lib/today';
 
 const router = Router();
-router.use(jwtVerify, forceResetGuard, schoolScope, roleGuard('teacher'));
+router.use(jwtVerify, forceResetGuard, schoolScope, roleGuard('teacher', 'class teacher', 'supporting teacher'));
 
 /** Update a teacher's streak — called for both the submitting teacher and all co-assigned teachers */
 async function updateTeacherStreak(teacherId: string, schoolId: string, today: string) {
@@ -148,6 +148,91 @@ router.post('/', async (req: Request, res: Response) => {
       } catch { /* non-critical */ }
     }
 
+    // ── Fire-and-forget: ONE daily summary email per class (only if admin enabled auto-send) ──
+    if (covered_chunk_ids.length > 0) {
+      setImmediate(async () => {
+        try {
+          // Check if auto-send is enabled for this school (default: OFF)
+          const autoSendRow = await pool.query(
+            `SELECT email_notifications_enabled, email_auto_send FROM school_settings WHERE school_id = $1`,
+            [school_id]
+          );
+          const settings = autoSendRow.rows[0];
+          if (!settings?.email_notifications_enabled || !settings?.email_auto_send) return;
+
+          const { sendClassDailySummary } = await import('../../lib/schoolMailer');
+
+          // Topic details for covered chunks — fetch raw content too for AI summary
+          const topics = await pool.query(
+            `SELECT topic_label, content FROM curriculum_chunks WHERE id = ANY($1::uuid[])`,
+            [covered_chunk_ids]
+          );
+          const topicsCovered = topics.rows.map((t: any) => ({
+            subject: 'Classwork',
+            topic: t.topic_label || 'Activity completed',
+          }));
+          const topicContents: string[] = topics.rows.map((t: any) => t.content || '').filter(Boolean);
+
+          // Class name
+          const classInfo = await pool.query(
+            `SELECT c.name AS class_name, s.label
+             FROM sections s JOIN classes c ON c.id = s.class_id
+             WHERE s.id = $1`,
+            [section_id]
+          );
+          const className = classInfo.rows[0]
+            ? `${classInfo.rows[0].class_name} ${classInfo.rows[0].label || ''}`.trim()
+            : 'Class';
+
+          // Today's homework for the section (free text; homework_date is a timestamp)
+          const hw = await pool.query(
+            `SELECT formatted_text, raw_text FROM teacher_homework
+             WHERE section_id = $1 AND homework_date::date = $2::date
+             ORDER BY created_at DESC`,
+            [section_id, date]
+          );
+          const homeworkItems = hw.rows.map((h: any) => ({
+            subject: 'Homework',
+            description: (h.formatted_text || h.raw_text || '').slice(0, 400),
+          }));
+
+          // All parents with emails in this class (one BCC batch)
+          const parents = await pool.query(
+            `SELECT DISTINCT pu.id AS parent_id,
+                    pu.email, pu.father_email, pu.mother_email
+             FROM students st
+             JOIN parent_student_links psl ON psl.student_id = st.id
+             JOIN parent_users pu ON pu.id = psl.parent_id
+             WHERE st.section_id = $1 AND st.school_id = $2
+               AND pu.is_active = true
+               AND pu.email_notifications_enabled = true
+               AND (pu.email IS NOT NULL OR pu.father_email IS NOT NULL OR pu.mother_email IS NOT NULL)`,
+            [section_id, school_id]
+          );
+
+          if (parents.rows.length > 0) {
+            // Collect all unique emails across email/father_email/mother_email
+            const emailSet = new Set<string>();
+            const idSet = new Set<string>();
+            for (const row of parents.rows) {
+              if (row.email) emailSet.add(row.email);
+              if (row.father_email) emailSet.add(row.father_email);
+              if (row.mother_email) emailSet.add(row.mother_email);
+              idSet.add(row.parent_id);
+            }
+            await sendClassDailySummary({
+              schoolId: school_id, className, date, sectionId: section_id,
+              topicsCovered, topicContents, homeworkItems,
+              parentEmails: [...emailSet],
+              parentIds: [...idSet],
+            });
+          }
+        } catch (err) {
+          console.error('[completion email]', err);
+        }
+      });
+    }
+
     return res.status(201).json(result.rows[0]);
   } catch (err) {
     console.error(err);
@@ -215,7 +300,7 @@ router.get('/pending', async (req: Request, res: Response) => {
        FROM day_plans dp
        LEFT JOIN special_days sd ON sd.school_id = $3 AND sd.day_date = dp.plan_date
        WHERE dp.section_id = $1 AND dp.plan_date < $2::date
-         AND dp.status NOT IN ('holiday', 'weekend')
+         AND dp.status NOT IN ('holiday', 'weekend', 'settling', 'completed', 'event')
        ORDER BY dp.plan_date ASC`,
       [section_id, today, school_id]
     );
@@ -253,17 +338,8 @@ router.get('/pending', async (req: Request, res: Response) => {
         if (chunks.rows.length > 0) {
           pending.push({ plan_date: planDate, chunks: chunks.rows });
         }
-      } else {
-        // Special day / event / settling day — no chunks but still needs completion
-        const label = plan.special_day_label || plan.status || 'Special Day';
-        pending.push({
-          plan_date: planDate,
-          is_special_day: true,
-          special_day_label: label,
-          special_day_type: plan.special_day_type || plan.status,
-          chunks: [],
-        });
       }
+      // Days with no chunks (settling/event that slipped filter) are skipped — not pending
     }
 
     return res.json(pending);

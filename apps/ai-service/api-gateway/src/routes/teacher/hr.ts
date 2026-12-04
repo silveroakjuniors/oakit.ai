@@ -321,4 +321,38 @@ router.get('/resignations', async (req: Request, res: Response) => {
   }
 });
 
+// ── GET /profile — teacher's own email status ────────────────────────────────
+router.get('/profile', async (req: Request, res: Response) => {
+  try {
+    const { user_id } = req.user!;
+    const r = await pool.query(
+      `SELECT id, name, mobile, email, email_notifications_enabled FROM users WHERE id = $1`,
+      [user_id]
+    );
+    if (r.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+    return res.json({ email: r.rows[0].email || null, name: r.rows[0].name, email_notifications_enabled: r.rows[0].email_notifications_enabled });
+  } catch (err) {
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── PATCH /email — teacher saves their email ──────────────────────────────────
+router.patch('/email', async (req: Request, res: Response) => {
+  try {
+    const { user_id } = req.user!;
+    const { email } = req.body;
+    if (!email?.trim()) return res.status(400).json({ error: 'email is required' });
+    const val = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) return res.status(400).json({ error: 'Invalid email address' });
+    await pool.query(
+      `UPDATE users SET email = $1, email_notifications_enabled = true WHERE id = $2`,
+      [val, user_id]
+    );
+    return res.json({ success: true, email: val });
+  } catch (err) {
+    console.error('[teacher/hr PATCH /email]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;

@@ -1,0 +1,41 @@
+﻿
+> @oakit/frontend@0.1.0 build
+> next build
+
+  Ôû▓ Next.js 14.2.35
+  - Environments: .env.local
+
+   Creating an optimized production build ...
+ Ô£ô Compiled successfully
+   Linting and checking validity of types ...
+node.exe : Failed to compile.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\Admin\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Failed to compile.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+./src/app/principal/layout.tsx:126:7
+Type error: Property 'exact' does not exist on type '{ href: string; label: string; Icon: 
+ForwardRefExoticComponent<Omit<LucideProps, "ref"> & RefAttributes<SVGSVGElement>>; }'.
+
+[0m [90m 124 |[39m   [36mconst[39m pathname [33m=[39m usePathname()[33m;[39m[0m
+[0m [90m 125 |[39m   [36mconst[39m hasActive [33m=[39m group[33m.[39mitems[33m.[39msome(i 
+[33m=>[39m[0m
+[0m[31m[1m>[22m[39m[90m 126 |[39m     i[33m.[39mexact [33m?[39m pathname [33m===[39m 
+i[33m.[39mhref [33m:[39m (pathname[33m.[39mstartsWith(i[33m.[39mhref) [33m&&[39m 
+i[33m.[39mhref [33m!==[39m [32m'/principal'[39m)[0m
+[0m [90m     |[39m       [31m[1m^[22m[39m[0m
+[0m [90m 127 |[39m   )[33m;[39m[0m
+[0m [90m 128 |[39m   [36mconst[39m [open[33m,[39m setOpen] [33m=[39m useState(hasActive 
+[33m||[39m [33m![39mgroup[33m.[39mlabel)[33m;[39m[0m
+[0m [90m 129 |[39m[0m
+Next.js build worker exited with code: 1 and signal: null
+npm error Lifecycle script `build` failed with error:
+npm error code 1
+npm error path D:\Silveroak Juniors Enquiry\SOJ Curriculum\oakit\apps\frontend
+npm error workspace @oakit/frontend@0.1.0
+npm error location D:\Silveroak Juniors Enquiry\SOJ Curriculum\oakit\apps\frontend
+npm error command failed
+npm error command C:\Windows\system32\cmd.exe /d /s /c next build

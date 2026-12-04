@@ -299,6 +299,30 @@ export default function CoverageChart({ sections, byClass }: Props) {
             </div>
           </div>
         </div>
+
+        {/* Per-class quick bars — fills the extra space nicely */}
+        {Object.entries(byClass).length > 0 && (
+          <div className="mt-3 pt-3 border-t border-neutral-100 space-y-1.5">
+            {Object.entries(byClass).map(([className, secs]) => {
+              const withData = secs.filter(s => s.coverage_total > 0);
+              const avg = withData.length
+                ? Math.round(withData.reduce((s, sec) => s + (sec.coverage_pct ?? 0), 0) / withData.length)
+                : 0;
+              return (
+                <div key={className}>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <p className="text-[10px] font-semibold text-neutral-700">{className}</p>
+                    <p className="text-[9px] font-bold" style={{ color: covColor(avg) }}>{avg}%</p>
+                  </div>
+                  <div className="w-full bg-neutral-100 rounded-full h-1.5 overflow-hidden">
+                    <div className="h-1.5 rounded-full transition-all duration-700"
+                      style={{ width: `${avg}%`, background: covColor(avg) }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </button>
 
       {/* ── Drill-down popup ── */}

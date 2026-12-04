@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { getToken, getRole, clearToken } from '@/lib/auth';
+import { getToken, clearToken } from '@/lib/auth';
 import { API_BASE } from '@/lib/api';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -239,9 +239,7 @@ export default function FranchiseAdminPage() {
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    if (!token) { router.push('/login'); return; }
-    const role = getRole();
-    if (!role || role.toLowerCase() !== 'franchise_admin') { router.replace('/login'); return; }
+    if (!token) return;
     Promise.all([
       fetch(`${API_BASE}/api/v1/franchise/dashboard`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
       fetch(`${API_BASE}/api/v1/franchise/schools`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
@@ -287,20 +285,13 @@ export default function FranchiseAdminPage() {
         <SchoolDrawer schoolId={selectedSchool} token={token} onClose={() => setSelectedSchool(null)} />
       )}
 
-      {/* Top bar */}
-      <div className="sticky top-0 z-30 px-6 py-4 flex items-center justify-between"
-        style={{ background: 'rgba(255,255,255,0.85)', backdropFilter: 'blur(12px)', borderBottom: '1px solid rgba(124,111,232,0.12)', boxShadow: '0 1px 12px rgba(91,79,207,0.08)' }}>
-        <div>
-          <p className="text-xs font-semibold text-purple-400 uppercase tracking-widest">Franchise Admin</p>
-          <h1 className="text-xl font-black text-gray-900">{dashboard?.franchise_name || 'Dashboard'}</h1>
-        </div>
-        <button onClick={() => { clearToken(); router.push('/login'); }}
-          className="text-xs font-semibold px-3 py-1.5 rounded-xl text-gray-500 hover:bg-gray-100 transition-colors">
-          Sign out
-        </button>
-      </div>
-
       <div className="max-w-6xl mx-auto px-6 py-6 space-y-6">
+
+        {/* Page header */}
+        <div>
+          <h1 className="text-2xl font-black text-gray-900">{dashboard?.franchise_name || 'Dashboard'}</h1>
+          <p className="text-sm text-gray-400 mt-0.5">Franchise overview and AI usage</p>
+        </div>
 
         {/* ── Summary stats ── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

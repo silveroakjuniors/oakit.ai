@@ -1975,26 +1975,29 @@ If the data doesn't contain the answer, say so clearly."""
                             day_num = 1
 
                         # Check if previous settling day was completed (if day_num > 1)
+                        # Only gate within 7 days — don't block for old settling periods from months ago
                         if day_num > 1 and target_dt == today_dt:
                             prev_settling_dt = settling_dates[day_num - 2]
-                            prev_completion = await pool.fetchrow(
-                                "SELECT id FROM daily_completions WHERE section_id=$1 AND completion_date=$2",
-                                sec_id, prev_settling_dt,
-                            )
-                            if not prev_completion:
-                                prev_label = prev_settling_dt.strftime('%A, %d %B')
-                                return {
-                                    "response": (
-                                        f"⚠️ Day {day_num - 1} of {label} not marked as completed\n\n"
-                                        f"Please mark {prev_label} as completed before I show you today's activities.\n\n"
-                                        f"Tap the button below or say \"I completed yesterday's settling activities\"."
-                                    ),
-                                    "settling_gate": True,
-                                    "gate_date": str(prev_settling_dt),
-                                    "chunk_ids": [],
-                                    "covered_chunk_ids": [],
-                                    "activity_ids": [],
-                                }
+                            days_ago = (today_dt - prev_settling_dt).days
+                            if days_ago <= 7:
+                                prev_completion = await pool.fetchrow(
+                                    "SELECT id FROM daily_completions WHERE section_id=$1 AND completion_date=$2",
+                                    sec_id, prev_settling_dt,
+                                )
+                                if not prev_completion:
+                                    prev_label = prev_settling_dt.strftime('%A, %d %B')
+                                    return {
+                                        "response": (
+                                            f"⚠️ Day {day_num - 1} of {label} not marked as completed\n\n"
+                                            f"Please mark {prev_label} as completed before I show you today's activities.\n\n"
+                                            f"Tap the button below or say \"I completed yesterday's settling activities\"."
+                                        ),
+                                        "settling_gate": True,
+                                        "gate_date": str(prev_settling_dt),
+                                        "chunk_ids": [],
+                                        "covered_chunk_ids": [],
+                                        "activity_ids": [],
+                                    }
 
                         # Generate day-specific settling plan
                         sys_p = (
@@ -2231,6 +2234,20 @@ Plain text only, no bold, no markdown, short lines for mobile."""
                     """,
                     sec_id, today_dt,
                 )
+                if prev_plan:
+                    prev_dt    = prev_plan["plan_date"]
+                    prev_label = f"{day_names[prev_dt.weekday()]}, {prev_dt.strftime('%d %B %Y')}"
+
+                    # Skip completion check if prev_plan date is a holiday
+                    is_holiday = await pool.fetchrow(
+                        """SELECT 1 FROM holidays
+                           WHERE school_id=$1 AND holiday_date=$2
+                           LIMIT 1""",
+                        school_id, prev_dt,
+                    )
+                    if is_holiday:
+                        prev_plan = None  # treat as no plan to check
+
                 if prev_plan:
                     prev_dt    = prev_plan["plan_date"]
                     prev_label = f"{day_names[prev_dt.weekday()]}, {prev_dt.strftime('%d %B %Y')}"

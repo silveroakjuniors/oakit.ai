@@ -998,7 +998,7 @@ router.get('/profile', async (req: Request, res: Response) => {
   try {
     const { user_id } = req.user!;
     const result = await pool.query(
-      `SELECT id, name, mobile FROM parent_users WHERE id = $1`,
+      `SELECT id, name, mobile, email, father_email, mother_email, email_notifications_enabled FROM parent_users WHERE id = $1`,
       [user_id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Profile not found' });
@@ -1016,6 +1016,10 @@ router.get('/profile', async (req: Request, res: Response) => {
       id: p.id,
       name: p.name,
       mobile: p.mobile,
+      email: p.email || null,
+      father_email: p.father_email || null,
+      mother_email: p.mother_email || null,
+      email_notifications_enabled: p.email_notifications_enabled,
       mobile_can_update,
     });
   } catch (err) {
@@ -1257,6 +1261,119 @@ router.get('/calendar', async (req: Request, res: Response) => {
     });
   } catch (err) {
     console.error('[parent/calendar]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/v1/parent/instagram-follow-status
+// Returns the school's Instagram handle and whether this parent has acknowledged
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/instagram-follow-status', async (req: Request, res: Response) => {
+  try {
+    const { user_id, school_id } = req.user!;
+
+    const [igRow, parentRow] = await Promise.all([
+      pool.query(
+        `SELECT handle FROM social_media_configs
+         WHERE school_id=$1 AND platform='instagram' AND enabled=true AND handle IS NOT NULL`,
+        [school_id],
+      ),
+      pool.query(
+        `SELECT instagram_follow_acknowledged_at FROM parents WHERE user_id=$1`,
+        [user_id],
+      ),
+    ]);
+
+    const handle = igRow.rows[0]?.handle || null;
+    const acknowledgedAt = parentRow.rows[0]?.instagram_follow_acknowledged_at || null;
+
+    return res.json({
+      handle,
+      profile_url: handle ? `https://www.instagram.com/${handle.replace('@', '')}` : null,
+      acknowledged: !!acknowledgedAt,
+      acknowledged_at: acknowledgedAt,
+    });
+  } catch (err) {
+    console.error('[instagram-follow-status]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/v1/parent/instagram-follow-ack
+// Parent clicks "I've followed" — record the timestamp
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/instagram-follow-ack', async (req: Request, res: Response) => {
+  try {
+    const { user_id } = req.user!;
+    await pool.query(
+      `UPDATE parents SET instagram_follow_acknowledged_at = now() WHERE user_id = $1`,
+      [user_id],
+    );
+    return res.json({ acknowledged: true });
+  } catch (err) {
+    console.error('[instagram-follow-ack]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/v1/parent/whatsapp-optin-status
+// Returns whether WhatsApp is enabled for this school and parent's opt-in state
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/whatsapp-optin-status', async (req: Request, res: Response) => {
+  try {
+    const { user_id, school_id } = req.user!;
+    const [waRow, parentRow, phoneRow] = await Promise.all([
+      pool.query(
+        `SELECT wc.business_phone, wc.display_name, wc.verified
+         FROM whatsapp_configs wc
+         JOIN schools s ON s.id = wc.school_id
+         WHERE wc.school_id=$1 AND s.whatsapp_enabled=true AND wc.verified=true LIMIT 1`,
+        [school_id],
+      ),
+      pool.query(
+        `SELECT whatsapp_opt_in, whatsapp_opt_in_at, whatsapp_phone, mobile
+         FROM parent_users WHERE user_id=$1`,
+        [user_id],
+      ),
+      pool.query(`SELECT mobile FROM parent_users WHERE user_id=$1`, [user_id]),
+    ]);
+
+    if (!waRow.rows[0]) return res.json({ enabled: false });
+
+    return res.json({
+      enabled:         true,
+      business_phone:  waRow.rows[0].business_phone,
+      display_name:    waRow.rows[0].display_name,
+      opted_in:        parentRow.rows[0]?.whatsapp_opt_in || false,
+      opted_in_at:     parentRow.rows[0]?.whatsapp_opt_in_at || null,
+      current_phone:   parentRow.rows[0]?.whatsapp_phone || parentRow.rows[0]?.mobile || null,
+    });
+  } catch (err) {
+    console.error('[parent wa-optin-status]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/v1/parent/whatsapp-optin — parent opts in with optional alternate phone
+router.post('/whatsapp-optin', async (req: Request, res: Response) => {
+  try {
+    const { user_id } = req.user!;
+    const { opt_in, whatsapp_phone } = req.body;
+    const val = !!opt_in;
+    await pool.query(
+      `UPDATE parent_users
+       SET whatsapp_opt_in=$1,
+           whatsapp_opt_in_at=CASE WHEN $1=true THEN now() ELSE NULL END,
+           whatsapp_phone=COALESCE($2, whatsapp_phone)
+       WHERE user_id=$3`,
+      [val, whatsapp_phone || null, user_id],
+    );
+    return res.json({ opted_in: val });
+  } catch (err) {
+    console.error('[parent wa-optin]', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });

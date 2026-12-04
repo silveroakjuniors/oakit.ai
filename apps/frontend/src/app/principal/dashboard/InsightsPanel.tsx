@@ -64,8 +64,9 @@ interface InsightsData {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function fmt(n: number) {
-  if (n >= 10_00_000) return `₹${(n / 10_00_000).toFixed(1)}L`;
-  if (n >= 1_000)     return `₹${(n / 1_000).toFixed(0)}K`;
+  if (n >= 1_00_00_000) return `₹${(n / 1_00_00_000).toFixed(2)}Cr`;
+  if (n >= 10_00_000)   return `₹${(n / 10_00_000).toFixed(1)}L`;
+  if (n >= 1_000)       return `₹${(n / 1_000).toFixed(0)}K`;
   return `₹${n.toFixed(0)}`;
 }
 
@@ -128,11 +129,11 @@ function DrillList({
             <div className="flex-1 min-w-0">
               <p className="text-xs font-semibold text-neutral-800 truncate">{person.name}</p>
               {type === 'parent' && person.children_names && (
-                <p className="text-[9px] text-neutral-400 truncate">👶 {person.children_names}</p>
+                <p className="text-[9px] text-neutral-400 truncate">{person.children_names}</p>
               )}
               {type === 'teacher' && (
                 <p className="text-[9px] text-neutral-400">
-                  {person.plans_30d ?? 0} plans · {person.attendance_30d ?? 0} att · 🔥{person.streak ?? 0}
+                  {person.plans_30d ?? 0} plans · {person.attendance_30d ?? 0} att · streak {person.streak ?? 0}
                 </p>
               )}
               {type === 'parent' && (
@@ -185,7 +186,7 @@ export default function InsightsPanel({ token }: { token: string }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiGet<InsightsData>('/api/v1/principal/insights', token)
+    apiGet<InsightsData>('/api/v1/principal/context/insights', token)
       .then(setData)
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -318,65 +319,61 @@ export default function InsightsPanel({ token }: { token: string }) {
                 {fa.students_without_fee} unassigned
               </span>
             : <span className="ml-2 text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 shrink-0">
-                All assigned ✓
+                All assigned
               </span>
         }
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-          {/* Assignment donut */}
-          <div>
-            <p className="text-[9px] font-semibold text-neutral-500 mb-2 uppercase tracking-wide">Students</p>
-            <div className="flex items-center gap-2">
-              <MiniDonut data={feeAssignPie} size={80} />
-              <div className="flex flex-col gap-1">
-                {feeAssignPie.map(d => (
-                  <div key={d.name} className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 rounded-full" style={{ background: d.color }} />
-                    <p className="text-[9px] text-neutral-600">{d.name}</p>
-                    <p className="text-[9px] font-bold text-neutral-800 ml-auto">{d.value}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Collection donut */}
-          <div>
-            <p className="text-[9px] font-semibold text-neutral-500 mb-2 uppercase tracking-wide">Fee Status</p>
-            <div className="flex items-center gap-2">
-              <MiniDonut data={feeStatusPie} size={80} />
-              <div className="flex flex-col gap-1">
-                {feeStatusPie.map(d => (
-                  <div key={d.name} className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 rounded-full" style={{ background: d.color }} />
-                    <p className="text-[9px] text-neutral-600">{d.name}</p>
-                    <p className="text-[9px] font-bold text-neutral-800 ml-auto">{fmt(d.value)}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* KPI strip */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* KPI strip — 3 numbers across the full width */}
+        <div className="grid grid-cols-3 gap-2 mb-3">
           {[
-            { label: 'Total Assigned', value: fmt(fa.total_assigned), color: '#6366f1' },
-            { label: 'Collected',      value: fmt(fa.total_collected), color: '#10b981' },
+            { label: 'Total Assigned', value: fmt(fa.total_assigned),   color: '#6366f1' },
+            { label: 'Collected',      value: fmt(fa.total_collected),  color: '#10b981' },
             { label: 'Outstanding',    value: fmt(fa.total_outstanding), color: '#f87171' },
           ].map(k => (
-            <div key={k.label} className="bg-neutral-50 rounded-xl p-2.5 text-center border border-neutral-100">
-              <p className="text-xs font-black" style={{ color: k.color }}>{k.value}</p>
+            <div key={k.label} className="bg-neutral-50 rounded-xl p-3 text-center border border-neutral-100">
+              <p className="text-sm font-black" style={{ color: k.color }}>{k.value}</p>
               <p className="text-[9px] text-neutral-400 mt-0.5">{k.label}</p>
             </div>
           ))}
         </div>
 
+        {/* Collection progress bar — full width, much better use of space */}
+        <div className="space-y-2.5 mb-3">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-[10px] font-semibold text-neutral-600">Fee Collection</p>
+              <p className="text-[10px] font-bold text-[#1B4332]">{collPct}% collected</p>
+            </div>
+            <div className="w-full bg-neutral-100 rounded-full h-3 overflow-hidden">
+              <div className="h-3 rounded-full transition-all duration-700"
+                style={{ width: `${collPct}%`, background: 'linear-gradient(90deg, #1B4332, #10b981)' }} />
+            </div>
+            <div className="flex justify-between mt-1">
+              <p className="text-[9px] text-neutral-400">Collected {fmt(fa.total_collected)}</p>
+              <p className="text-[9px] text-neutral-400">Outstanding {fmt(fa.total_outstanding)}</p>
+            </div>
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-[10px] font-semibold text-neutral-600">Students with Fee</p>
+              <p className="text-[10px] font-bold text-emerald-600">{assignPct}% assigned</p>
+            </div>
+            <div className="w-full bg-neutral-100 rounded-full h-3 overflow-hidden">
+              <div className="h-3 rounded-full transition-all duration-700"
+                style={{ width: `${assignPct}%`, background: '#10b981' }} />
+            </div>
+            <div className="flex justify-between mt-1">
+              <p className="text-[9px] text-neutral-400">{fa.students_with_fee} assigned</p>
+              <p className="text-[9px] text-neutral-400">{fa.students_without_fee} unassigned</p>
+            </div>
+          </div>
+        </div>
+
         {fa.students_without_fee > 0 && (
           <Link href="/principal/finance/fee-structures"
-            className="mt-3 flex items-center justify-between px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100 transition-colors">
+            className="flex items-center justify-between px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100 transition-colors">
             <p className="text-xs font-semibold text-amber-800">
-              ⚠ {fa.students_without_fee} students have no fee assigned
+              {fa.students_without_fee} students have no fee assigned
             </p>
             <span className="text-xs text-amber-600 font-bold">Fix →</span>
           </Link>
@@ -435,22 +432,33 @@ export default function InsightsPanel({ token }: { token: string }) {
             : undefined
         }
       >
-        <div className="flex items-center gap-4">
-          <MiniDonut data={concPie} size={90} />
-          <div className="flex-1 space-y-1.5">
-            {[
-              { label: 'Approved', value: concessions.approved, amount: fmt(concessions.approved_amount), color: '#10b981' },
-              { label: 'Pending',  value: concessions.pending,  amount: '—',                              color: '#f59e0b' },
-              { label: 'Rejected', value: concessions.rejected, amount: '—',                              color: '#f87171' },
-            ].map(c => (
-              <div key={c.label} className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full shrink-0" style={{ background: c.color }} />
-                <p className="text-[10px] text-neutral-600 flex-1">{c.label}</p>
-                <p className="text-[10px] font-bold text-neutral-800">{c.value}</p>
-                <p className="text-[9px] text-neutral-400 w-12 text-right">{c.amount}</p>
+        <div className="space-y-2 mb-3">
+          {[
+            { label: 'Approved', value: concessions.approved, amount: fmt(concessions.approved_amount), color: '#10b981' },
+            { label: 'Pending',  value: concessions.pending,  amount: '—',                              color: '#f59e0b' },
+            { label: 'Rejected', value: concessions.rejected, amount: '—',                              color: '#f87171' },
+          ].map(c => {
+            const total = concessions.approved + concessions.pending + concessions.rejected;
+            const pct = total > 0 ? Math.round((c.value / total) * 100) : 0;
+            return (
+              <div key={c.label}>
+                <div className="flex items-center justify-between mb-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-2 h-2 rounded-full shrink-0" style={{ background: c.color }} />
+                    <p className="text-[10px] text-neutral-600">{c.label}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {c.amount !== '—' && <p className="text-[9px] text-neutral-400">{c.amount}</p>}
+                    <p className="text-[10px] font-bold" style={{ color: c.color }}>{c.value}</p>
+                  </div>
+                </div>
+                <div className="w-full bg-neutral-100 rounded-full h-2 overflow-hidden">
+                  <div className="h-2 rounded-full transition-all duration-700"
+                    style={{ width: `${pct}%`, background: c.color }} />
+                </div>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
         {concessions.pending > 0 && (
           <Link href="/principal/finance/concessions"
@@ -475,26 +483,43 @@ export default function InsightsPanel({ token }: { token: string }) {
           </span>
         }
       >
-        <div className="flex items-center gap-4 mb-3">
-          <MiniDonut data={parentPie} size={90} />
-          <Legend items={parentPie} />
-        </div>
-
-        {/* Summary stats */}
+        {/* Stat tiles */}
         <div className="grid grid-cols-3 gap-2 mb-3">
           {[
-            { label: 'Active',          value: parents.active,              color: '#10b981' },
-            { label: 'Inactive',        value: parents.inactive,            color: '#f87171' },
+            { label: 'Active',          value: parents.active,               color: '#10b981' },
+            { label: 'Inactive',        value: parents.inactive,             color: '#f87171' },
             { label: 'Never logged in', value: parents.never_logged_in ?? 0, color: '#9ca3af' },
           ].map(s => (
-            <div key={s.label} className="bg-neutral-50 rounded-xl p-2 text-center border border-neutral-100">
+            <div key={s.label} className="bg-neutral-50 rounded-xl p-3 text-center border border-neutral-100">
               <p className="text-sm font-black" style={{ color: s.color }}>{s.value}</p>
-              <p className="text-[9px] text-neutral-400 leading-tight">{s.label}</p>
+              <p className="text-[9px] text-neutral-400 leading-tight mt-0.5">{s.label}</p>
             </div>
           ))}
         </div>
 
-        {/* Drill-down list */}
+        {/* Full-width progress bars */}
+        <div className="space-y-2 mb-3">
+          {[
+            { label: 'Active',          value: parents.active,               total: parents.total, color: '#10b981' },
+            { label: 'Inactive',        value: parents.inactive,             total: parents.total, color: '#f87171' },
+            { label: 'Never logged in', value: parents.never_logged_in ?? 0, total: parents.total, color: '#9ca3af' },
+          ].map(s => {
+            const pct = parents.total > 0 ? Math.round((s.value / parents.total) * 100) : 0;
+            return (
+              <div key={s.label}>
+                <div className="flex items-center justify-between mb-0.5">
+                  <p className="text-[10px] text-neutral-600">{s.label}</p>
+                  <p className="text-[10px] font-bold" style={{ color: s.color }}>{pct}%</p>
+                </div>
+                <div className="w-full bg-neutral-100 rounded-full h-2 overflow-hidden">
+                  <div className="h-2 rounded-full transition-all duration-700"
+                    style={{ width: `${pct}%`, background: s.color }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
         <DrillList items={parents.list} type="parent" />
       </Section>
 
@@ -510,26 +535,43 @@ export default function InsightsPanel({ token }: { token: string }) {
           </span>
         }
       >
-        <div className="flex items-center gap-4 mb-3">
-          <MiniDonut data={teacherPie} size={90} />
-          <Legend items={teacherPie} />
-        </div>
-
-        {/* Summary stats */}
+        {/* Stat tiles */}
         <div className="grid grid-cols-3 gap-2 mb-3">
           {[
             { label: 'Active',       value: teachers.active,   color: '#10b981' },
             { label: 'Low activity', value: teachers.low ?? 0, color: '#f59e0b' },
             { label: 'Inactive',     value: teachers.inactive, color: '#f87171' },
           ].map(s => (
-            <div key={s.label} className="bg-neutral-50 rounded-xl p-2 text-center border border-neutral-100">
+            <div key={s.label} className="bg-neutral-50 rounded-xl p-3 text-center border border-neutral-100">
               <p className="text-sm font-black" style={{ color: s.color }}>{s.value}</p>
-              <p className="text-[9px] text-neutral-400 leading-tight">{s.label}</p>
+              <p className="text-[9px] text-neutral-400 leading-tight mt-0.5">{s.label}</p>
             </div>
           ))}
         </div>
 
-        {/* Drill-down list */}
+        {/* Full-width progress bars */}
+        <div className="space-y-2 mb-3">
+          {[
+            { label: 'Active',       value: teachers.active,   color: '#10b981' },
+            { label: 'Low activity', value: teachers.low ?? 0, color: '#f59e0b' },
+            { label: 'Inactive',     value: teachers.inactive, color: '#f87171' },
+          ].map(s => {
+            const pct = teachers.total > 0 ? Math.round((s.value / teachers.total) * 100) : 0;
+            return (
+              <div key={s.label}>
+                <div className="flex items-center justify-between mb-0.5">
+                  <p className="text-[10px] text-neutral-600">{s.label}</p>
+                  <p className="text-[10px] font-bold" style={{ color: s.color }}>{pct}%</p>
+                </div>
+                <div className="w-full bg-neutral-100 rounded-full h-2 overflow-hidden">
+                  <div className="h-2 rounded-full transition-all duration-700"
+                    style={{ width: `${pct}%`, background: s.color }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
         <DrillList items={teachers.list} type="teacher" />
       </Section>
     </div>
