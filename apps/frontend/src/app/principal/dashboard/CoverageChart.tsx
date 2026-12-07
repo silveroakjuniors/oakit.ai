@@ -230,7 +230,8 @@ export default function CoverageChart({ sections, byClass }: Props) {
       {/* ── Compact highlight card ── */}
       <button
         onClick={() => setShowDrill(true)}
-        className="w-full bg-white rounded-2xl border border-neutral-100 shadow-sm p-4 hover:border-[#1B4332]/30 hover:shadow-md transition-all text-left group"
+        className="w-full bg-white rounded-2xl shadow-sm p-4 hover:shadow-md transition-all text-left group"
+        style={{ border: '1px solid rgba(27,67,50,0.08)' }}
       >
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">

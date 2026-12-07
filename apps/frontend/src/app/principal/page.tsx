@@ -166,7 +166,7 @@ export default function PrincipalDashboard() {
 
   /* ── render ── */
   return (
-    <div className="flex flex-col h-full overflow-hidden" style={{ background: '#F0F2F5' }}>
+    <div className="flex flex-col h-full overflow-hidden" style={{ background: '#F7F8FA' }}>
 
       {/* ── Hero header (full width) ── */}
       <HeroHeader
@@ -178,7 +178,7 @@ export default function PrincipalDashboard() {
 
       {/* ── Dashboard body — responsive 2-col grid ── */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-7xl mx-auto px-4 py-5 space-y-4">
+        <div className="max-w-7xl mx-auto px-4 py-5 space-y-3">
 
           {/* ── Top priority strip: alerts + pending ── */}
           {safetyAlerts.length > 0 && (
@@ -238,7 +238,8 @@ export default function PrincipalDashboard() {
 
               {/* Finance at a Glance */}
               <Link href="/principal/finance"
-                className="block bg-white rounded-2xl border border-neutral-200 shadow-sm p-4 hover:border-[#1B4332]/30 hover:shadow-md transition-all group">
+                className="block bg-white rounded-2xl shadow-sm p-4 hover:shadow-md transition-all group"
+                style={{ border: '1px solid rgba(27,67,50,0.08)' }}>
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
@@ -337,7 +338,8 @@ export default function PrincipalDashboard() {
               {/* Social Media */}
               <a
                 href="/principal/social-media"
-                className="flex items-center gap-4 bg-white border border-neutral-200 rounded-2xl px-5 py-4 hover:border-[#1B4332]/40 hover:shadow-md transition-all group"
+                className="flex items-center gap-4 bg-white rounded-2xl px-5 py-4 hover:shadow-md transition-all group"
+                style={{ border: '1px solid rgba(27,67,50,0.08)' }}
               >
                 <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                   style={{ background: '#1B4332' }}>

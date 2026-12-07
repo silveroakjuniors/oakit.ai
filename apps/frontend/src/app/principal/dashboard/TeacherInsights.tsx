@@ -234,8 +234,8 @@ export default function TeacherInsights({ engagement, streaks, schoolDays30d }: 
 
   return (
     <>
-      <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm overflow-hidden
-        animate-fade-in hover:shadow-md transition-shadow">
+      <div className="bg-white rounded-2xl shadow-sm overflow-hidden animate-fade-in hover:shadow-md transition-shadow"
+        style={{ border: '1px solid rgba(27,67,50,0.08)' }}>
         {/* Header */}
         <div className="px-4 pt-3.5 pb-3 border-b border-neutral-50 flex items-center justify-between">
           <div className="flex items-center gap-2">

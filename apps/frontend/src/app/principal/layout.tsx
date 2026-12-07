@@ -92,30 +92,45 @@ function NavItem({ href, label, Icon, exact, collapsed, onClick }: {
 
   return (
     <Link href={href} onClick={onClick}
-      className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl transition-all group ${
-        isActive
-          ? 'bg-white/15 text-white'
-          : 'text-white/55 hover:bg-white/8 hover:text-white'
-      } ${collapsed ? 'justify-center' : ''}`}
+      className={`relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all group ${
+        collapsed ? 'justify-center' : ''
+      }`}
+      style={isActive ? {
+        background: 'rgba(27,67,50,0.08)',
+        border: '1px solid rgba(27,67,50,0.12)',
+      } : {
+        border: '1px solid transparent',
+      }}
       title={collapsed ? label : undefined}
     >
       <Icon
-        className={`w-4 h-4 shrink-0 transition-colors ${
-          isActive ? '' : 'text-white/40 group-hover:text-white/70'
-        }`}
-        style={isActive ? { color: ACCENT } : {}}
+        className="w-4 h-4 shrink-0 transition-colors"
+        style={{ color: isActive ? BRAND : '#94a3b8' }}
       />
       {!collapsed && (
-        <span className="text-xs font-medium truncate">{label}</span>
+        <span
+          className="text-[11px] font-medium truncate transition-colors"
+          style={{ color: isActive ? BRAND : '#64748b' }}
+        >
+          {label}
+        </span>
       )}
       {isActive && !collapsed && (
-        <div className="ml-auto w-1.5 h-1.5 rounded-full shrink-0" style={{ background: ACCENT }} />
+        <div className="ml-auto w-1.5 h-1.5 rounded-full shrink-0 flex-none"
+          style={{ background: ACCENT }} />
       )}
+      {/* Tooltip when collapsed */}
       {collapsed && (
-        <div className="absolute left-full ml-2 px-2.5 py-1.5 bg-neutral-900 text-white text-xs rounded-lg
-          opacity-0 group-hover:opacity-100 pointer-events-none whitespace-nowrap z-50 transition-opacity shadow-lg">
+        <div className="absolute left-full ml-3 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap z-50
+          opacity-0 group-hover:opacity-100 pointer-events-none transition-all shadow-lg"
+          style={{ background: '#1B4332', color: '#fff', border: '1px solid rgba(27,67,50,0.2)' }}>
           {label}
         </div>
+      )}
+      {/* Hover background */}
+      {!isActive && (
+        <span className="absolute inset-0 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"
+          style={{ background: 'rgba(27,67,50,0.04)' }} />
       )}
     </Link>
   );
@@ -131,7 +146,6 @@ function NavGroup({ group, collapsed, onItemClick }: {
   const [open, setOpen] = useState(hasActive || !group.label);
 
   if (!group.label) {
-    // Dashboard — always flat
     return (
       <div className="space-y-0.5">
         {group.items.map(item => (
@@ -146,18 +160,16 @@ function NavGroup({ group, collapsed, onItemClick }: {
       {!collapsed ? (
         <button
           onClick={() => setOpen(o => !o)}
-          className="w-full flex items-center justify-between px-3 py-1.5 mb-0.5 rounded-lg transition-colors hover:bg-white/5"
+          className="w-full flex items-center justify-between px-2.5 py-1.5 mb-1 rounded-lg transition-colors hover:bg-neutral-50"
         >
-          <p className="text-[9px] font-bold text-white/30 uppercase tracking-widest">
+          <p className="text-[9px] font-bold uppercase tracking-[0.1em]" style={{ color: '#94a3b8' }}>
             {group.label}
           </p>
-          <ChevronDown
-            size={10}
-            className={`text-white/25 transition-transform ${open ? 'rotate-180' : ''}`}
-          />
+          <ChevronDown size={10} style={{ color: '#cbd5e1' }}
+            className={`transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
       ) : (
-        <div className="border-t border-white/10 my-2" />
+        <div className="my-2 mx-2" style={{ borderTop: '1px solid #e2e8f0' }} />
       )}
       {(open || collapsed) && (
         <div className="space-y-0.5">
@@ -189,36 +201,58 @@ export default function PrincipalLayout({ children }: { children: React.ReactNod
   if (!authChecked) return null;
 
   const SidebarInner = ({ onItemClick }: { onItemClick?: () => void }) => (
-    <div className="flex flex-col h-full" style={{ background: `linear-gradient(180deg, ${BRAND} 0%, #0d2b1d 100%)` }}>
+    <div className="flex flex-col h-full bg-white"
+      style={{ borderRight: '1px solid #e8f0ea' }}>
+
       {/* Logo + collapse */}
-      <div className={`flex items-center border-b border-white/10 shrink-0 ${collapsed ? 'justify-center px-2 py-4' : 'justify-between px-4 py-4'}`}>
-        {!collapsed && <OakitLogo size="xs" variant="light" />}
+      <div className={`flex items-center shrink-0 ${collapsed ? 'justify-center px-2 py-4' : 'justify-between px-4 py-4'}`}
+        style={{ borderBottom: '1px solid #f1f5f2' }}>
+        {!collapsed && <OakitLogo size="xs" />}
         <button
           onClick={() => setCollapsed(c => !c)}
-          className="hidden lg:flex w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 items-center justify-center text-white/60 hover:text-white transition-all"
+          className="hidden lg:flex w-7 h-7 rounded-lg items-center justify-center transition-all hover:bg-neutral-100"
+          style={{ color: '#94a3b8' }}
         >
           {collapsed ? <ChevronRight size={13} /> : <ChevronLeft size={13} />}
         </button>
       </div>
 
       {/* Nav */}
-      <div className="flex-1 overflow-y-auto py-3 px-2 space-y-3">
+      <div className="flex-1 overflow-y-auto py-3 px-2 space-y-2"
+        style={{ scrollbarWidth: 'none' }}>
         {NAV_GROUPS.map((group, i) => (
           <NavGroup key={i} group={group} collapsed={collapsed} onItemClick={onItemClick} />
         ))}
       </div>
 
-      {/* Bottom */}
-      <div className={`border-t border-white/10 p-2 shrink-0 ${collapsed ? 'flex justify-center' : ''}`}>
-        {!collapsed && (
-          <p className="text-[9px] text-white/20 px-3 py-1 font-medium">Principal Portal</p>
+      {/* Bottom — principal badge */}
+      <div className={`shrink-0 p-3 ${collapsed ? 'flex justify-center' : ''}`}
+        style={{ borderTop: '1px solid #f1f5f2' }}>
+        {!collapsed ? (
+          <div className="flex items-center gap-2.5 px-2 py-2 rounded-xl bg-neutral-50"
+            style={{ border: '1px solid #e8f0ea' }}>
+            <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0"
+              style={{ background: `linear-gradient(135deg, ${BRAND}, #2d6a4f)` }}>
+              P
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[11px] font-semibold text-neutral-700 truncate">Principal</p>
+              <p className="text-[9px] text-neutral-400">Silver Oak Juniors</p>
+            </div>
+            <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" title="Online" />
+          </div>
+        ) : (
+          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white"
+            style={{ background: `linear-gradient(135deg, ${BRAND}, #2d6a4f)` }}>
+            P
+          </div>
         )}
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen lg:h-screen lg:overflow-hidden" style={{ background: '#F0F2F5' }}>
+    <div className="flex min-h-screen lg:h-screen lg:overflow-hidden" style={{ background: '#F7F8FA' }}>
       {/* Desktop sidebar */}
       <aside className={`hidden lg:flex flex-col shrink-0 transition-all duration-200 ${collapsed ? 'w-14' : 'w-52'}`}>
         <SidebarInner />
@@ -227,13 +261,13 @@ export default function PrincipalLayout({ children }: { children: React.ReactNod
       {/* Mobile overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute left-0 top-0 bottom-0 w-60 flex flex-col shadow-2xl">
-            <div className="flex items-center justify-between px-4 py-4 border-b border-white/10"
-              style={{ background: BRAND }}>
-              <OakitLogo size="xs" variant="light" />
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute left-0 top-0 bottom-0 w-64 flex flex-col shadow-2xl bg-white">
+            <div className="flex items-center justify-between px-4 py-4"
+              style={{ borderBottom: '1px solid #f1f5f2' }}>
+              <OakitLogo size="xs" />
               <button onClick={() => setMobileOpen(false)}
-                className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-white/60">
+                className="w-7 h-7 rounded-lg bg-neutral-100 flex items-center justify-center text-neutral-500">
                 <X size={14} />
               </button>
             </div>
@@ -247,10 +281,10 @@ export default function PrincipalLayout({ children }: { children: React.ReactNod
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Mobile top bar */}
-        <div className="lg:hidden flex items-center gap-3 px-4 py-3 bg-white border-b border-neutral-100 shrink-0"
-          style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+        <div className="lg:hidden flex items-center gap-3 px-4 py-3 bg-white shrink-0"
+          style={{ borderBottom: '1px solid #e8f0ea', paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
           <button onClick={() => setMobileOpen(true)}
-            className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-neutral-100 text-neutral-500">
+            className="w-8 h-8 flex items-center justify-center rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-600">
             <Menu size={16} />
           </button>
           <OakitLogo size="xs" />

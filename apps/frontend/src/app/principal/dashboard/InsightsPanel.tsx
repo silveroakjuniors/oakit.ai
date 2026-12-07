@@ -162,18 +162,19 @@ function Section({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${accent || 'border-neutral-100'}`}>
+    <div className="bg-white rounded-2xl shadow-sm overflow-hidden"
+      style={{ border: accent === 'border-amber-200' ? '1px solid #fde68a' : accent === 'border-red-100' ? '1px solid #fecaca' : '1px solid rgba(27,67,50,0.08)' }}>
       <button onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-4 py-3 hover:bg-neutral-50/60 transition-colors text-left">
+        className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-neutral-50/60 transition-colors text-left">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="min-w-0">
-            <p className="text-sm font-bold text-neutral-800 truncate">{title}</p>
+            <p className="text-sm font-semibold text-neutral-800 truncate">{title}</p>
             {subtitle && <p className="text-[10px] text-neutral-400 mt-0.5">{subtitle}</p>}
           </div>
           {badge}
         </div>
-        {open ? <ChevronUp className="w-4 h-4 text-neutral-400 shrink-0" />
-               : <ChevronDown className="w-4 h-4 text-neutral-400 shrink-0" />}
+        {open ? <ChevronUp className="w-4 h-4 text-neutral-300 shrink-0" />
+               : <ChevronDown className="w-4 h-4 text-neutral-300 shrink-0" />}
       </button>
       {open && <div className="border-t border-neutral-100 px-4 pb-4 pt-3">{children}</div>}
     </div>
@@ -305,7 +306,11 @@ export default function InsightsPanel({ token }: { token: string }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">School Insights</p>
+      <div className="flex items-center gap-2">
+        <div className="h-px flex-1 bg-neutral-200/60" />
+        <p className="text-[10px] font-semibold text-neutral-400 uppercase tracking-widest px-2">School Insights</p>
+        <div className="h-px flex-1 bg-neutral-200/60" />
+      </div>
 
       {/* ── 1. Fee Assignment ── */}
       <Section

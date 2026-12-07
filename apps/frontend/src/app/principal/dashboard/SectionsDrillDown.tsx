@@ -9,7 +9,7 @@ interface Props {
 
 export default function SectionsDrillDown({ byClass, totalStudents }: Props) {
   return (
-    <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm overflow-hidden">
+    <div className="bg-white rounded-2xl shadow-sm overflow-hidden" style={{ border: '1px solid rgba(27,67,50,0.08)' }}>
       <div className="px-4 pt-4 pb-3 border-b border-neutral-50">
         <p className="text-sm font-bold text-neutral-800">Classes & Sections</p>
         <p className="text-[10px] text-neutral-400 mt-0.5">
