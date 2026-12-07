@@ -195,6 +195,14 @@ export default function PrincipalLayout({ children }: { children: React.ReactNod
       router.replace('/login'); return;
     }
     setAuthChecked(true);
+
+    // Principal portal always uses light mode — dark mode is not fully themed here
+    const wasDark = document.documentElement.classList.contains('dark');
+    document.documentElement.classList.remove('dark');
+    return () => {
+      // Restore dark mode if it was active when leaving principal portal
+      if (wasDark) document.documentElement.classList.add('dark');
+    };
   }, [router]);
 
   if (!authChecked) return null;

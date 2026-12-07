@@ -1,6 +1,5 @@
 'use client';
 import { LogOut, Bell, TrendingUp } from 'lucide-react';
-import ThemeToggle from '@/components/ThemeToggle';
 import AnimatedNumber from './AnimatedNumber';
 import type { PrincipalContext } from './types';
 
@@ -79,7 +78,6 @@ export default function HeroHeader({ ctx, todayLabel, onSignOut, pendingCount }:
                 </span>
               </div>
             )}
-            <ThemeToggle variant="icon" />
             <button
               onClick={onSignOut}
               className="w-8 h-8 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 transition-colors text-white/60 hover:text-white"
