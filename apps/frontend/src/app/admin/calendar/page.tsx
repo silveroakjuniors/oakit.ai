@@ -473,9 +473,16 @@ export default function CalendarPage() {
         const latest = rows[0];
         setSavedCalendar(latest);
         setForm({ academic_year: latest.academic_year, working_days: latest.working_days, start_date: latest.start_date?.split('T')[0] || '', end_date: latest.end_date?.split('T')[0] || '' });
-      } else { setEditing(true); }
+      } else {
+        // No calendar configured yet — show setup
+        setEditing(true);
+      }
       setCalendarLoaded(true);
-    }).catch(() => { setEditing(true); setCalendarLoaded(true); });
+    }).catch(() => {
+      // API error — do NOT show setup form, just show loaded with no data
+      // so the user sees an error state rather than a misleading setup form
+      setCalendarLoaded(true);
+    });
     apiGet<any>('/api/v1/admin/calendar/summary', token).then(s => { if (s) setCalSummary(s); }).catch(console.error);
     apiGet<any[]>('/api/v1/admin/classes', token).then(setClasses).catch(console.error);
     // Load term dates
@@ -640,6 +647,22 @@ export default function CalendarPage() {
   }
 
   if (!calendarLoaded) return <div className="p-6 text-sm text-gray-400">Loading...</div>;
+
+  if (!savedCalendar && !editing) return (
+    <div className="p-6 max-w-2xl">
+      <h1 className="text-2xl font-semibold text-primary mb-4">Calendar &amp; Day Plans</h1>
+      <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
+        <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center text-red-600 font-bold shrink-0">!</div>
+        <div>
+          <p className="text-sm font-semibold text-red-800">Could not load calendar data</p>
+          <p className="text-xs text-red-600 mt-1">The server may be temporarily unavailable. Please refresh the page to try again.</p>
+          <button onClick={() => window.location.reload()} className="mt-3 px-4 py-2 bg-red-600 text-white text-xs font-semibold rounded-lg hover:bg-red-700 transition-colors">
+            Refresh Page
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   if (!savedCalendar && editing) return (
     <div className="p-6 max-w-2xl">

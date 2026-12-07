@@ -36,7 +36,6 @@ const NAV_GROUPS: Array<{
       { href: '/principal/teacher-performance', label: 'Performance',     Icon: TrendingUp },
       { href: '/principal/coverage',         label: 'Coverage',           Icon: BarChart2 },
       { href: '/principal/curriculum',       label: 'Curriculum',         Icon: BookOpen },
-      { href: '/principal/planner',          label: 'Planner',            Icon: CalendarDays },
       { href: '/principal/calendar',         label: 'Calendar',           Icon: CalendarDays },
       { href: '/principal/overview',         label: 'Reports',            Icon: BarChart2 },
     ],
