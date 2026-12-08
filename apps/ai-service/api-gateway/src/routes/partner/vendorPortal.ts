@@ -71,6 +71,32 @@ router.get('/projects', async (req: Request, res: Response) => {
   } catch (err) { console.error('[vendor/projects]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── GET /notifications — activity feed for the vendor's projects ───────────────
+// Everything that happened on the vendor's project(s), from either side
+// (franchise admin actions, vendor uploads, completions, sign-offs...).
+router.get('/notifications', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const r = await pool.query(
+      `SELECT a.id, a.project_id, a.action, a.entity_type, a.entity_id,
+              a.details, a.created_at, fp.name AS project_name,
+              u.name AS actor_user_name, v2.name AS actor_vendor_name
+       FROM franchise_project_activity a
+       JOIN franchise_projects fp ON fp.id = a.project_id AND fp.franchise_vendor_id = $1
+       LEFT JOIN users u ON u.id = a.actor_user_id
+       LEFT JOIN franchise_vendors v2 ON v2.id = a.actor_vendor_id
+       WHERE fp.deleted_at IS NULL
+       ORDER BY a.created_at DESC
+       LIMIT 30`,
+      [vendorId]
+    );
+    return res.json(r.rows);
+  } catch (err) {
+    console.error('[vendor/notifications]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ── GET /projects/:id ──────────────────────────────────────────────────────────
 router.get('/projects/:id', async (req: Request, res: Response) => {
   try {

@@ -617,7 +617,7 @@ router.post('/actions/:aid/complete-with-email',
     // Mark action as done
     const updated = await pool.query(
       `UPDATE franchise_project_actions
-       SET status='done', completed_at=now(), notes=COALESCE($1, notes), updated_at=now()
+       SET status='done', completed_at=now(), description=COALESCE($1, description), updated_at=now()
        WHERE id=$2 RETURNING *`,
       [notes || null, aid]
     );

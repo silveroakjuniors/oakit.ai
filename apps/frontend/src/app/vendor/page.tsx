@@ -128,6 +128,104 @@ export default function VendorDashboard() {
     router.push('/vendor/login');
   }
 
+  // ── Notifications (updates from franchise admins + own project activity) ────
+  interface Notif {
+    id: string; project_id: string; project_name: string; action: string;
+    entity_type: string; details: string; created_at: string;
+    actor_user_name: string | null; actor_vendor_name: string | null;
+  }
+  const [notifs, setNotifs] = useState<Notif[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [showNotifs, setShowNotifs] = useState(false);
+  const [toast, setToast] = useState<Notif | null>(null);
+  const topTimeRef = useRef<string>('');
+  const seenTimeRef = useRef<string>(localStorage.getItem('vendor_notif_seen') || '');
+
+  const ACTION_LABELS: Record<string, string> = {
+    ACTION_COMPLETED: 'Task Completed',
+    TASK_STATUS_UPDATED: 'Task Status Updated',
+    ITEM_STATUS_UPDATED: 'Task Status Updated',
+    ITEM_UPDATED: 'Task Updated',
+    FRANCHISOR_APPROVED: 'Approved by Franchisor',
+    CHANGES_REQUESTED: 'Changes Requested',
+    DOCUMENT_UPLOADED: 'Document Uploaded',
+    MEETING_RECORDED: 'Meeting Recorded',
+    AGREEMENT_SIGNED: 'Agreement Signed',
+    AGREEMENT_UPLOADED: 'Agreement Uploaded',
+    CREATIVE_DELIVERED: 'Creative Delivered',
+    CREATIVE_REQUESTED: 'Creative Requested',
+    INPUT_SUBMITTED: 'Partner Input Submitted',
+    DIGITAL_SIGNOFF: 'Digital Sign-off',
+    COMMENT_ADDED: 'Comment Added',
+    PHYSICAL_DOC_RECEIVED: 'Physical Document Received',
+    PROJECT_CREATED: 'Project Created',
+  };
+
+  function notifTitle(n: Notif): string {
+    try { const d = JSON.parse(n.details || '{}'); if (d.title) return d.title; if (d.file_name) return d.file_name; } catch {}
+    return n.entity_type.replace(/_/g, ' ');
+  }
+
+  function isOwn(n: Notif): boolean { return !!n.actor_vendor_name; }
+
+  async function pollNotifs(initial: boolean) {
+    try {
+      const r = await fetch(`${API}/api/v1/vendor/notifications`, { headers: { Authorization: `Bearer ${token()}` } });
+      if (!r.ok) return;
+      const list: Notif[] = await r.json();
+      setNotifs(list);
+      const newest = list[0]?.created_at || '';
+      if (initial) { topTimeRef.current = newest; return; }
+      if (!newest) return;
+      const fresh = topTimeRef.current
+        ? list.filter(n => new Date(n.created_at) > new Date(topTimeRef.current) && !isOwn(n))
+        : [];
+      if (fresh.length > 0) {
+        const t = fresh.find(n => n.action === 'ACTION_COMPLETED') || fresh[0];
+        setToast(t);
+        setUnread(u => u + fresh.length);
+      }
+      topTimeRef.current = newest;
+    } catch {}
+  }
+
+  function openNotifs() {
+    setShowNotifs(s => !s);
+    if (!showNotifs) {
+      const newest = notifs[0]?.created_at || new Date().toISOString();
+      seenTimeRef.current = newest;
+      localStorage.setItem('vendor_notif_seen', newest);
+      setUnread(0);
+    }
+  }
+
+  function viewNotifDetails(n: Notif) {
+    setToast(null);
+    setShowNotifs(false);
+    setTab('tasks');
+    const proj = projects.find(p => p.id === n.project_id);
+    if (proj && (!activeProject || activeProject.id !== n.project_id)) loadProjectDetail(n.project_id);
+  }
+
+  useEffect(() => {
+    const t0 = token();
+    if (!t0) return;
+    pollNotifs(true);
+    // Count unread against what the vendor last saw (badge on login after being away)
+    fetch(`${API}/api/v1/vendor/notifications`, { headers: { Authorization: `Bearer ${t0}` } })
+      .then(r => r.ok ? r.json() : [])
+      .then((list: Notif[]) => {
+        const seen = seenTimeRef.current;
+        const unreadNow = seen
+          ? list.filter(n => new Date(n.created_at) > new Date(seen) && !isOwn(n)).length
+          : 0;
+        setUnread(unreadNow);
+      })
+      .catch(() => {});
+    const iv = setInterval(() => pollNotifs(false), 30000);
+    return () => clearInterval(iv);
+  }, []);
+
   useEffect(() => {
     const t = token();
     if (!t) { router.push('/vendor/login'); return; }
@@ -416,11 +514,79 @@ export default function VendorDashboard() {
               <p className="text-[10px] text-gray-400">Vendor Portal · Silver Oak Juniors</p>
             </div>
           </div>
-          <button onClick={logout} className="text-xs text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg hover:bg-gray-100">
-            Sign out
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button onClick={openNotifs} className="relative w-9 h-9 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              </svg>
+              {unread > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold text-white flex items-center justify-center" style={{ background: '#E8960C' }}>
+                  {unread > 9 ? '9+' : unread}
+                </span>
+              )}
+            </button>
+            <button onClick={logout} className="text-xs text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg hover:bg-gray-100">
+              Sign out
+            </button>
+          </div>
         </div>
+
+        {/* Notifications panel */}
+        {showNotifs && (
+          <div className="absolute right-4 top-full mt-1 w-[340px] max-h-[420px] overflow-y-auto bg-white border border-gray-100 rounded-2xl shadow-2xl z-30">
+            <div className="px-4 py-3 border-b border-gray-50 flex items-center justify-between">
+              <p className="text-xs font-bold text-gray-800">Notifications</p>
+              <span className="text-[10px] text-gray-400">Live - refreshed every 30s</span>
+            </div>
+            {notifs.length === 0 ? (
+              <p className="px-4 py-6 text-xs text-gray-400 text-center">No updates yet</p>
+            ) : notifs.map(n => (
+              <button key={n.id} onClick={() => viewNotifDetails(n)} className="w-full text-left px-4 py-3 hover:bg-gray-50 border-b border-gray-50 last:border-0">
+                <div className="flex items-start gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: n.action === 'ACTION_COMPLETED' ? '#16a34a' : '#1B4332' }} />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-gray-800">{ACTION_LABELS[n.action] || n.action.replace(/_/g, ' ').toLowerCase()}</p>
+                    <p className="text-[10px] text-gray-500 truncate">{notifTitle(n)} - {n.project_name}</p>
+                    <p className="text-[9px] text-gray-400 mt-0.5">
+                      {n.actor_vendor_name ? n.actor_vendor_name : n.actor_user_name || 'Franchise Admin'} - {formatDateTime(n.created_at)}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </header>
+
+      {/* Popup toast - new update (e.g. a task was marked as completed) */}
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm w-[calc(100%-2rem)] bg-white rounded-2xl shadow-2xl border border-gray-100 p-4 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ background: toast.action === 'ACTION_COMPLETED' ? '#F0FDF4' : '#EFF6FF' }}>
+            <svg className="w-4 h-4" style={{ color: toast.action === 'ACTION_COMPLETED' ? '#16a34a' : '#1B4332' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              {toast.action === 'ACTION_COMPLETED'
+                ? <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                : <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />}
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-gray-900">
+              {toast.action === 'ACTION_COMPLETED' ? 'Task Marked as Completed' : 'Project Update'}
+            </p>
+            <p className="text-xs text-gray-500 mt-0.5">{notifTitle(toast)}</p>
+            <p className="text-[10px] text-gray-400 mt-0.5">
+              {toast.project_name} - {toast.actor_user_name || 'Franchise Admin'}
+            </p>
+            <div className="flex gap-2 mt-2.5">
+              <button onClick={() => viewNotifDetails(toast)} className="px-3 py-1.5 rounded-lg text-[10px] font-bold text-white" style={{ background: '#1B4332' }}>
+                View Details
+              </button>
+              <button onClick={() => setToast(null)} className="px-3 py-1.5 rounded-lg text-[10px] font-semibold text-gray-500 border border-gray-200">
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="max-w-3xl mx-auto px-4 py-5 space-y-4">
         {projects.length > 1 && (

@@ -16,7 +16,7 @@ import crypto from 'crypto';
 import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
-import { sendVendorInvite, sendVendorDocument } from '../../lib/mailer';
+import { sendVendorInvite, renderVendorInvite, sendVendorDocument, sendMail } from '../../lib/mailer';
 
 const router = Router();
 router.use(jwtVerify, forceResetGuard, franchiseScope);
@@ -238,23 +238,108 @@ router.post('/vendors/:id/resend-invite', async (req: Request, res: Response) =>
       [inviteToken, req.params.id]
     );
 
-    sendVendorInvite({
-      toEmail: row.rows[0].email,
+    const rendered = renderVendorInvite({
       vendorName: row.rows[0].name,
       companyName: row.rows[0].company_name,
       inviteUrl,
       vendorCategory: row.rows[0].category,
       isPasswordReset: alreadyActive,
-    }).catch(() => {});
+    });
 
     return res.json({
       success: true,
       invite_url: inviteUrl,
       sent_to: row.rows[0].email,
       mode: alreadyActive ? 'password_reset' : 'invite',
+      ...rendered,
     });
   } catch (err) {
     console.error('[vendors resend-invite]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /vendors/:id/pw-link-preview — stage the link, return email preview ──
+// Creates and stores a fresh token but does NOT send. The UI shows the branded
+// preview; pw-link-send then emails it.
+router.post('/vendors/:id/pw-link-preview', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const row = await pool.query(
+      `SELECT id, name, email, company_name, category, invite_accepted_at
+       FROM franchise_vendors WHERE id=$1 AND franchise_id=$2`,
+      [req.params.id, franchiseId]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+
+    const alreadyActive = !!row.rows[0].invite_accepted_at;
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+    const inviteUrl = `${FRONTEND_URL}/vendor/accept-invite?token=${inviteToken}`;
+
+    // Stage the token (single-use; overwritten if preview is re-run)
+    await pool.query(
+      `UPDATE franchise_vendors SET invite_token=$1, invite_sent_at=now() WHERE id=$2`,
+      [inviteToken, req.params.id]
+    );
+
+    const rendered = renderVendorInvite({
+      vendorName: row.rows[0].name,
+      companyName: row.rows[0].company_name,
+      inviteUrl,
+      vendorCategory: row.rows[0].category,
+      isPasswordReset: alreadyActive,
+    });
+
+    return res.json({
+      to: row.rows[0].email,
+      mode: alreadyActive ? 'password_reset' : 'invite',
+      ...rendered,
+    });
+  } catch (err) {
+    console.error('[vendors pw-link-preview]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /vendors/:id/pw-link-send — send the staged link email ────────────────
+router.post('/vendors/:id/pw-link-send', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const row = await pool.query(
+      `SELECT id, name, email, company_name, category, invite_token, invite_accepted_at
+       FROM franchise_vendors WHERE id=$1 AND franchise_id=$2`,
+      [req.params.id, franchiseId]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+    const v = row.rows[0];
+    if (!v.invite_token) return res.status(400).json({ error: 'No staged link - generate a preview first' });
+
+    const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+    const inviteUrl = `${FRONTEND_URL}/vendor/accept-invite?token=${v.invite_token}`;
+
+    const rendered = renderVendorInvite({
+      vendorName: v.name,
+      companyName: v.company_name,
+      inviteUrl,
+      vendorCategory: v.category,
+      isPasswordReset: !!v.invite_accepted_at,
+    });
+
+    // Edited subject is allowed; body always uses the branded template
+    sendMail({
+      to: v.email,
+      subject: (req.body?.subject as string) || rendered.subject,
+      html: rendered.html,
+    }).catch(() => {});
+
+    return res.json({ success: true, sent_to: v.email });
+  } catch (err) {
+    console.error('[vendors pw-link-send]', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });

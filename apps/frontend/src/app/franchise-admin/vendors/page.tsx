@@ -45,6 +45,9 @@ export default function VendorsPage() {
   const [signError, setSignError] = useState('');
   const [actionError, setActionError] = useState('');
   const [linkMsg, setLinkMsg] = useState('');
+  const [pwLoadingId, setPwLoadingId] = useState<string | null>(null);
+  const [pwSending, setPwSending] = useState(false);
+  const [pwPreview, setPwPreview] = useState<{ vendor: Vendor; to: string; subject: string; html: string; mode: string } | null>(null);
   // Reset password state
   const [resetVendor, setResetVendor] = useState<Vendor | null>(null);
   const [resetPw, setResetPw] = useState('');
@@ -129,17 +132,27 @@ export default function VendorsPage() {
     finally { setResetSaving(false); }
   }
 
-  // Send set-password / activation link to the vendor
+  // Send set-password / activation link — preview first, then send
   async function sendLink(v: Vendor) {
-    setVendors(prev => prev.map(x => x.id === v.id ? { ...x, sending: true } : x) as Vendor[]);
+    setPwLoadingId(v.id);
     setActionError('');
     try {
-      const r = await apiPost<any>(`/api/v1/franchise/vendors/${v.id}/resend-invite`, {}, token);
-      setActionError('');
-      setLinkMsg(`${v.invite_accepted_at ? 'Set-password link' : 'Invite'} emailed to ${r.sent_to}`);
+      const r = await apiPost<any>(`/api/v1/franchise/vendors/${v.id}/pw-link-preview`, {}, token);
+      setPwPreview({ vendor: v, to: r.to, subject: r.subject, html: r.html, mode: r.mode });
+    } catch (e: any) { setActionError(e?.message || 'Failed to generate preview'); }
+    finally { setPwLoadingId(null); }
+  }
+
+  async function confirmSendLink() {
+    if (!pwPreview) return;
+    setPwSending(true);
+    try {
+      const r = await apiPost<any>(`/api/v1/franchise/vendors/${pwPreview.vendor.id}/pw-link-send`, { subject: pwPreview.subject }, token);
+      setLinkMsg(`${pwPreview.mode === 'password_reset' ? 'Set-password link' : 'Invite'} emailed to ${r.sent_to}`);
       setTimeout(() => setLinkMsg(''), 4000);
+      setPwPreview(null);
     } catch (e: any) { setActionError(e?.message || 'Failed to send'); }
-    finally { setVendors(prev => prev.map(x => x.id === v.id ? { ...x, sending: false } : x) as Vendor[]); }
+    finally { setPwSending(false); }
   }
 
   // Activate / deactivate a vendor (full control stays with the franchise admin)
@@ -268,9 +281,9 @@ export default function VendorsPage() {
                   className="py-1.5 rounded-lg border border-gray-200 text-[10px] font-semibold text-gray-600 hover:border-gray-400 transition-colors">
                   Reset Password
                 </button>
-                <button onClick={() => sendLink(v)} disabled={v.sending}
+                <button onClick={() => sendLink(v)} disabled={pwLoadingId === v.id}
                   className="py-1.5 rounded-lg border border-amber-200 text-[10px] font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50 transition-colors">
-                  {v.sending ? 'Sending...' : v.invite_accepted_at ? 'Send PW Link' : 'Resend Invite'}
+                  {pwLoadingId === v.id ? 'Loading...' : v.invite_accepted_at ? 'Send PW Link' : 'Resend Invite'}
                 </button>
                 <button onClick={() => toggleActive(v)} disabled={v.toggling}
                   className={'py-1.5 rounded-lg text-[10px] font-semibold disabled:opacity-50 transition-colors ' + (v.is_active === false ? 'text-green-700 border border-green-200 hover:bg-green-50' : 'text-red-600 border border-red-200 hover:bg-red-50')}>
@@ -295,6 +308,49 @@ export default function VendorsPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Send PW Link - Email Preview Modal */}
+      {pwPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-sm font-bold text-gray-900">Email Preview</h3>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {pwPreview.mode === 'password_reset' ? 'Set-password link' : 'Activation invite'}{' '}
+                  to {pwPreview.to} - sent with the Silver Oak Juniors template
+                </p>
+              </div>
+              <button onClick={() => setPwPreview(null)} className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-gray-100 text-gray-400">
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+            <div className="px-5 py-4 space-y-3 overflow-y-auto flex-1">
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1.5">To</label>
+                <div className="bg-gray-50 rounded-xl px-3 py-2 text-sm text-gray-800">{pwPreview.to}</div>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1.5">Subject</label>
+                <input value={pwPreview.subject} onChange={e => setPwPreview(p => p ? { ...p, subject: e.target.value } : p)} className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-gray-400"/>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1.5">Preview (branded template)</label>
+                <div className="border border-gray-200 rounded-xl overflow-hidden bg-gray-50">
+                  <iframe title="PW link email preview" srcDoc={pwPreview.html} className="w-full h-80 bg-white" sandbox=""/>
+                </div>
+                <p className="text-[10px] text-gray-400 mt-1">The link is single-use and expires in 7 days. The body always uses the branded Silver Oak Juniors template.</p>
+              </div>
+            </div>
+            <div className="px-5 py-4 border-t border-gray-100 flex gap-2 shrink-0">
+              <button onClick={() => setPwPreview(null)} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-600 font-semibold">Cancel</button>
+              <button onClick={confirmSendLink} disabled={pwSending} className="flex-1 py-2.5 rounded-xl text-white text-sm font-bold disabled:opacity-50 bg-green-600">{pwSending ? 'Sending...' : 'Send Email'}</button>
+            </div>
+          </div>
         </div>
       )}
 

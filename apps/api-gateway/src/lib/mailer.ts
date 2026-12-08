@@ -183,6 +183,19 @@ export async function sendVendorInvite(opts: {
   vendorCategory?: string;
   isPasswordReset?: boolean;   // when true, the link lets an active vendor set a new password
 }): Promise<void> {
+  const r = renderVendorInvite(opts);
+  await send(opts.toEmail, r.subject, r.html);
+}
+
+// Renders the vendor invite / set-password email (always the branded template)
+export function renderVendorInvite(opts: {
+  vendorName: string;
+  companyName: string;
+  inviteUrl: string;
+  projectName?: string;
+  vendorCategory?: string;
+  isPasswordReset?: boolean;
+}): { subject: string; html: string } {
   const reset = !!opts.isPasswordReset;
   const heading = reset ? 'Set a New Password' : 'Vendor Onboarding Invitation';
   const subline = reset
@@ -230,7 +243,7 @@ export async function sendVendorInvite(opts: {
   const subject = reset
     ? `Silver Oak Juniors — Set a New Password: ${opts.companyName}`
     : `Silver Oak Juniors — Vendor Portal Access: ${opts.companyName}`;
-  await send(opts.toEmail, subject, wrap(reset ? 'Set Password' : 'Vendor Invite', body, 'Vendor Management'));
+  return { subject, html: wrap(reset ? 'Set Password' : 'Vendor Invite', body, 'Vendor Management') };
 }
 
 // ── Email: Project assigned ───────────────────────────────────────────────────
