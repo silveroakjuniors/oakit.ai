@@ -13,7 +13,10 @@ import { pool } from '../../lib/db';
 import { jwtVerify, forceResetGuard, franchiseScope } from '../../middleware/auth';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { sendVendorInvite } from '../../lib/mailer';
+import multer from 'multer';
+import fs from 'fs';
+import path from 'path';
+import { sendVendorInvite, sendVendorDocument } from '../../lib/mailer';
 
 const router = Router();
 router.use(jwtVerify, forceResetGuard, franchiseScope);
@@ -141,6 +144,44 @@ router.patch('/vendors/:id', async (req: Request, res: Response) => {
   }
 });
 
+// ── POST /vendors/:id/reset-password — franchise admin resets vendor password ─
+// Without a new_password, resets to the default 'Oakit@123'.
+router.post('/vendors/:id/reset-password', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const DEFAULT_PASSWORD = 'Oakit@123';
+    const new_password = req.body?.new_password || DEFAULT_PASSWORD;
+    if (new_password.length < 8)
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+
+    const row = await pool.query(
+      `SELECT id, name, email FROM franchise_vendors WHERE id=$1 AND franchise_id=$2`,
+      [req.params.id, franchiseId]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+
+    const hash = await bcrypt.hash(new_password, 12);
+    await pool.query(
+      `UPDATE franchise_vendors SET password_hash=$1, invite_token=NULL, updated_at=now() WHERE id=$2`,
+      [hash, req.params.id]
+    );
+
+    const isDefault = new_password === DEFAULT_PASSWORD;
+    return res.json({
+      success: true,
+      message: isDefault
+        ? `Password for ${row.rows[0].name} has been reset to the default (Oakit@123)`
+        : `Password updated for ${row.rows[0].name}`,
+      default_password: isDefault ? DEFAULT_PASSWORD : undefined,
+    });
+  } catch (err) {
+    console.error('[vendors reset-password]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ── DELETE /vendors/:id ───────────────────────────────────────────────────────
 router.delete('/vendors/:id', async (req: Request, res: Response) => {
   try {
@@ -171,6 +212,9 @@ router.delete('/vendors/:id', async (req: Request, res: Response) => {
 });
 
 // ── POST /vendors/:id/resend-invite ───────────────────────────────────────────
+// Always allowed: for a pending vendor it is an activation invite, for an
+// active vendor it is a set-new-password link. The token also works for
+// vendors who already activated (see publicAuth accept-invite).
 router.post('/vendors/:id/resend-invite', async (req: Request, res: Response) => {
   try {
     const franchiseId = getFranchiseId(req);
@@ -182,9 +226,8 @@ router.post('/vendors/:id/resend-invite', async (req: Request, res: Response) =>
       [req.params.id, franchiseId]
     );
     if (row.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
-    if (row.rows[0].invite_accepted_at) {
-      return res.status(400).json({ error: 'This vendor has already activated their account' });
-    }
+
+    const alreadyActive = !!row.rows[0].invite_accepted_at;
 
     const inviteToken = crypto.randomBytes(32).toString('hex');
     const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
@@ -201,9 +244,15 @@ router.post('/vendors/:id/resend-invite', async (req: Request, res: Response) =>
       companyName: row.rows[0].company_name,
       inviteUrl,
       vendorCategory: row.rows[0].category,
+      isPasswordReset: alreadyActive,
     }).catch(() => {});
 
-    return res.json({ success: true, invite_url: inviteUrl, sent_to: row.rows[0].email });
+    return res.json({
+      success: true,
+      invite_url: inviteUrl,
+      sent_to: row.rows[0].email,
+      mode: alreadyActive ? 'password_reset' : 'invite',
+    });
   } catch (err) {
     console.error('[vendors resend-invite]', err);
     return res.status(500).json({ error: 'Internal server error' });

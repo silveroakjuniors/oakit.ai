@@ -49,19 +49,29 @@ const FROM         = `"${FROM_NAME}" <${FROM_ADDRESS}>`;
 const FRONTEND_URL = process.env.FRONTEND_URL    || 'https://oakit.silveroakjuniors.in';
 
 // ── Helper ────────────────────────────────────────────────────────────────────
-async function send(to: string, subject: string, html: string): Promise<void> {
+export interface MailAttachment { filename: string; content: Buffer; contentType?: string; }
+
+export async function sendMail(opts: {
+  to: string; cc?: string; subject: string; html: string; attachments?: MailAttachment[];
+}): Promise<void> {
   try {
     const transporter = getTransporter();
-    await transporter.sendMail({ from: FROM, to, subject, html });
-    console.log(`[mailer] Sent "${subject}" to ${to}`);
+    await transporter.sendMail({
+      from: FROM, to: opts.to, cc: opts.cc, subject: opts.subject, html: opts.html,
+      ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
+    });
+    console.log(`[mailer] Sent "${opts.subject}" to ${opts.to}${opts.cc ? ' cc:'+opts.cc : ''}${opts.attachments?.length ? ' with '+opts.attachments.length+' attachment(s)' : ''}`);
   } catch (err) {
-    // Email failures must never crash the API — log and continue
-    console.error(`[mailer] Failed to send "${subject}" to ${to}:`, err);
+    console.error(`[mailer] Failed to send "${opts.subject}" to ${opts.to}:`, err);
   }
 }
 
+async function send(to: string, subject: string, html: string): Promise<void> {
+  return sendMail({ to, subject, html });
+}
+
 // ── Base template wrapper ─────────────────────────────────────────────────────
-function wrap(title: string, body: string): string {
+function wrap(title: string, body: string, section: string = 'Franchise Management'): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -81,7 +91,7 @@ function wrap(title: string, body: string): string {
               <tr>
                 <td>
                   <div style="font-size:22px;font-weight:900;color:#fff;letter-spacing:-0.5px;">Silver Oak Juniors</div>
-                  <div style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:3px;font-weight:600;letter-spacing:1px;text-transform:uppercase;">Franchise Management</div>
+                  <div style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:3px;font-weight:600;letter-spacing:1px;text-transform:uppercase;">${section}</div>
                 </td>
                 <td align="right">
                   <div style="width:40px;height:40px;background:#E8960C;border-radius:10px;display:inline-block;"></div>
@@ -100,11 +110,14 @@ function wrap(title: string, body: string): string {
 
         <!-- Footer -->
         <tr>
-          <td style="background:#F7F8FA;padding:20px 36px;border-top:1px solid #EEEEEE;">
-            <p style="margin:0;font-size:11px;color:#9CA3AF;line-height:1.6;">
-              This email was sent by Silver Oak Juniors Franchise Management.<br>
+          <td style="background:#1B4332;padding:24px 36px;text-align:center;">
+            <p style="margin:0 0 6px;font-size:11px;color:rgba(255,255,255,0.7);line-height:1.6;">
+              This email was sent by Silver Oak Juniors ${section}.<br>
               For queries, reply to this email or contact
-              <a href="mailto:${FROM_ADDRESS}" style="color:#1B4332;">${FROM_ADDRESS}</a>
+              <a href="mailto:${FROM_ADDRESS}" style="color:#E8960C;">${FROM_ADDRESS}</a>
+            </p>
+            <p style="margin:0;font-size:11px;color:rgba(255,255,255,0.45);">
+              Powered by <a href="https://oakit.silveroakjuniors.in" style="color:#fff;font-weight:700;text-decoration:none;">oakit.ai</a>
             </p>
           </td>
         </tr>
@@ -168,10 +181,27 @@ export async function sendVendorInvite(opts: {
   inviteUrl: string;
   projectName?: string;
   vendorCategory?: string;
+  isPasswordReset?: boolean;   // when true, the link lets an active vendor set a new password
 }): Promise<void> {
+  const reset = !!opts.isPasswordReset;
+  const heading = reset ? 'Set a New Password' : 'Vendor Onboarding Invitation';
+  const subline = reset
+    ? 'Use the link below to set a new password for your vendor portal account.'
+    : 'Silver Oak Juniors is pleased to partner with you.';
+  const cta = reset ? 'Set New Password' : 'Activate Vendor Account';
+  const intro = reset
+    ? `<p style="margin:0 0 20px;font-size:14px;color:#374151;">
+        A password reset was requested for your vendor portal account with Silver Oak Juniors.
+        If you did not expect this, you can safely ignore this email - your current password keeps working.
+      </p>`
+    : `<p style="margin:0 0 20px;font-size:14px;color:#374151;">
+        You can access your vendor portal to view assigned tasks, upload documents and track deliverables.
+        Click below to activate your account.
+      </p>`;
+
   const body = `
-    <h2 style="margin:0 0 8px;font-size:22px;color:#111827;font-weight:900;">Vendor Onboarding Invitation</h2>
-    <p style="margin:0 0 20px;font-size:14px;color:#6B7280;">Silver Oak Juniors is pleased to partner with you.</p>
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827;font-weight:900;">${heading}</h2>
+    <p style="margin:0 0 20px;font-size:14px;color:#6B7280;">${subline}</p>
 
     <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;padding:20px;margin-bottom:24px;">
       <p style="margin:0 0 6px;font-size:12px;font-weight:700;color:#92400E;text-transform:uppercase;letter-spacing:0.5px;">Hello, ${opts.vendorName}</p>
@@ -182,25 +212,25 @@ export async function sendVendorInvite(opts: {
       ${opts.projectName ? `<p style="margin:0;font-size:14px;color:#374151;">Associated project: <strong>${opts.projectName}</strong></p>` : ''}
     </div>
 
-    <p style="margin:0 0 20px;font-size:14px;color:#374151;">
-      You can access your vendor portal to view assigned tasks, upload documents and track deliverables.
-      Click below to activate your account.
-    </p>
+    ${intro}
 
     <table cellpadding="0" cellspacing="0" style="margin-bottom:28px;">
       <tr>
         <td style="background:#E8960C;border-radius:10px;padding:14px 28px;">
           <a href="${opts.inviteUrl}" style="color:#fff;font-weight:700;font-size:14px;text-decoration:none;display:block;">
-            Activate Vendor Account
+            ${cta}
           </a>
         </td>
       </tr>
     </table>
 
     <p style="margin:0;font-size:12px;color:#9CA3AF;">Link: <a href="${opts.inviteUrl}" style="color:#1B4332;word-break:break-all;">${opts.inviteUrl}</a></p>
-    <p style="margin:8px 0 0;font-size:12px;color:#9CA3AF;">This invite link expires in 7 days.</p>
+    <p style="margin:8px 0 0;font-size:12px;color:#9CA3AF;">This link expires in 7 days.</p>
   `;
-  await send(opts.toEmail, `Silver Oak Juniors — Vendor Portal Access: ${opts.companyName}`, wrap('Vendor Invite', body));
+  const subject = reset
+    ? `Silver Oak Juniors — Set a New Password: ${opts.companyName}`
+    : `Silver Oak Juniors — Vendor Portal Access: ${opts.companyName}`;
+  await send(opts.toEmail, subject, wrap(reset ? 'Set Password' : 'Vendor Invite', body, 'Vendor Management'));
 }
 
 // ── Email: Project assigned ───────────────────────────────────────────────────
@@ -314,7 +344,111 @@ export async function sendDocumentSubmitted(opts: {
   await send(FROM_ADDRESS, `[${opts.projectName}] Document Submitted: ${opts.deliverableName}`, wrap('Document Submitted', body));
 }
 
-// ── Email: Welcome — new franchisee official email created ────────────────────
+// ── Email: Vendor document sent ───────────────────────────────────────────────
+export async function sendVendorDocument(opts: {
+  toEmail: string;
+  vendorName: string;
+  companyName: string;
+  projectName: string;
+  docTitle: string;
+  docDescription: string;
+  aiSummary: string;
+  uploadedByName: string;
+  attachment?: { filename: string; content: Buffer; contentType: string };
+}): Promise<void> {
+  const CC_ALWAYS = [
+    'franchise@silveroakjuniors.in',
+    'sushma.pavan@silveroakjuniors.in',
+    'pavan.nagaraj@silveroakjuniors.in',
+  ];
+
+  const body = `
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827;font-weight:900;">Document Shared With You</h2>
+    <p style="margin:0 0 20px;font-size:14px;color:#6B7280;">Silver Oak Juniors has shared a document for your project.</p>
+
+    <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:12px;padding:20px;margin-bottom:24px;">
+      <p style="margin:0 0 4px;font-size:12px;font-weight:700;color:#065F46;text-transform:uppercase;letter-spacing:0.5px;">Hello, ${opts.vendorName}</p>
+      <p style="margin:0;font-size:14px;color:#374151;">A document has been uploaded for your review and action on project <strong>${opts.projectName}</strong>.</p>
+    </div>
+
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+      <tr>
+        <td style="background:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:20px;">
+          <table width="100%" cellpadding="0" cellspacing="0">
+            <tr>
+              <td style="padding-bottom:12px;border-bottom:1px solid #E5E7EB;">
+                <p style="margin:0 0 2px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:0.5px;">Document Title</p>
+                <p style="margin:0;font-size:16px;font-weight:800;color:#111827;">${opts.docTitle}</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:12px 0;border-bottom:1px solid #E5E7EB;">
+                <p style="margin:0 0 2px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:0.5px;">Description</p>
+                <p style="margin:0;font-size:14px;color:#374151;">${opts.docDescription || 'No description provided.'}</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding-top:12px;">
+                <p style="margin:0 0 6px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:0.5px;">What This Document Is About</p>
+                <p style="margin:0;font-size:14px;color:#374151;line-height:1.7;">${opts.aiSummary}</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+      <tr>
+        <td style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:14px 18px;">
+          <p style="margin:0;font-size:13px;color:#92400E;">
+            The document is attached to this email. Please review it at your earliest convenience and confirm receipt by logging into your vendor portal.
+          </p>
+        </td>
+      </tr>
+    </table>
+
+    <table cellpadding="0" cellspacing="0" style="margin-bottom:16px;">
+      <tr>
+        <td style="background:#1B4332;border-radius:10px;padding:12px 24px;">
+          <a href="${FRONTEND_URL}/vendor" style="color:#fff;font-weight:700;font-size:13px;text-decoration:none;display:block;">
+            View in Vendor Portal
+          </a>
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin:0;font-size:12px;color:#9CA3AF;">
+      Shared by <strong>${opts.uploadedByName}</strong> from Silver Oak Juniors<br>
+      Project: <strong>${opts.projectName}</strong>
+    </p>
+  `;
+
+  const html = wrap('Document Shared', body, 'Vendor Management');
+
+  try {
+    const transporter = getTransporter();
+    await transporter.sendMail({
+      from: FROM,
+      to: opts.toEmail,
+      cc: CC_ALWAYS.join(', '),
+      subject: `[${opts.projectName}] Document: ${opts.docTitle}`,
+      html,
+      ...(opts.attachment ? {
+        attachments: [{
+          filename: opts.attachment.filename,
+          content: opts.attachment.content,
+          contentType: opts.attachment.contentType,
+        }]
+      } : {}),
+    });
+    console.log(`[mailer] Vendor doc email sent to ${opts.toEmail}, cc: ${CC_ALWAYS.join(', ')}`);
+  } catch (err) {
+    console.error('[mailer] sendVendorDocument failed:', err);
+  }
+}
+
+
 export async function sendFranchiseeWelcome(opts: {
   officialEmail: string;    // the new @silveroakjuniors.in email
   franchiseeName: string;

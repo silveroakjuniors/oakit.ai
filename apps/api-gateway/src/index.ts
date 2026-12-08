@@ -74,6 +74,9 @@ import franchiseVendorsRouter from './routes/franchise/vendors';
 import franchiseCreativesRouter from './routes/franchise/creatives';
 import franchisePublicAuthRouter from './routes/franchise/publicAuth';
 import franchiseMeetingsRouter from './routes/franchise/meetings';
+import franchiseProspectEnquiryRouter from './routes/public/franchiseEnquiry';
+import { prospectPublicRouter, prospectPortalRouter } from './routes/franchise/prospectAuth';
+import franchiseAdminProspectsRouter from './routes/franchise/adminProspects';
 import partnerPortalRouter from './routes/partner/portal';
 import partnerCreativesRouter from './routes/partner/creatives';
 import vendorPortalRouter from './routes/partner/vendorPortal';
@@ -273,6 +276,13 @@ app.get('/health/ai', async (_req, res) => {
 // Public routes â€” no authentication required
 app.use('/api/v1/public/enquiries', publicEnquiriesRouter);
 app.use('/api/v1/public/uniform', publicUniformRouter);
+app.use('/api/v1/public/franchise-enquiry', franchiseProspectEnquiryRouter);
+
+// Prospect portal public auth
+app.use('/api/v1/franchise/prospects', prospectPublicRouter);
+
+// Prospect portal (authenticated)
+app.use('/api/v1/prospect', prospectPortalRouter);
 
 // Shared (any authenticated role)
 app.use('/api/v1/shared/today-context', sharedTodayContextRouter);
@@ -376,6 +386,7 @@ app.use('/api/v1/franchise/schools', franchiseSchoolsRouter);
 app.use('/api/v1/franchise', franchiseProjectsRouter);
 app.use('/api/v1/franchise', franchiseVendorsRouter);
 app.use('/api/v1/franchise', franchiseCreativesRouter);
+app.use('/api/v1/franchise-admin/prospects', franchiseAdminProspectsRouter);
 
 app.use('/api/v1/franchise/projects/:id/meetings', franchiseMeetingsRouter);
 app.use('/api/v1/franchise/projects/:id', franchiseMeetingsRouter); // for /actions-only and /actions

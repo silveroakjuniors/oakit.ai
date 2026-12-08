@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, apiPatch } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 import Link from 'next/link';
 
@@ -9,6 +9,7 @@ interface Vendor {
   category: string; is_active: boolean; invite_accepted_at: string | null; created_at: string;
   project_id?: string; project_name?: string; project_status?: string;
   unsigned_agreement?: Agreement | null; signed_agreement?: Agreement | null;
+  sending?: boolean; toggling?: boolean;
 }
 interface Agreement {
   id: string; file_name: string; uploaded_at: string; signed_at: string | null;
@@ -42,6 +43,15 @@ export default function VendorsPage() {
   const [search, setSearch] = useState('');
   const [signingAg, setSigningAg] = useState<string | null>(null);
   const [signError, setSignError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [linkMsg, setLinkMsg] = useState('');
+  // Reset password state
+  const [resetVendor, setResetVendor] = useState<Vendor | null>(null);
+  const [resetPw, setResetPw] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [resetSaving, setResetSaving] = useState(false);
+  const [resetMsg, setResetMsg] = useState('');
+  const [resetError, setResetError] = useState('');
 
   async function signAgreement(v: Vendor) {
     if (!v.unsigned_agreement) return;
@@ -105,6 +115,44 @@ export default function VendorsPage() {
     finally { setSaving(false); }
   }
 
+  // Reset vendor password to the default (Oakit@123)
+  async function resetPassword() {
+    if (!resetVendor) return;
+    if (resetPw && resetPw !== resetConfirm) { setResetError('Passwords do not match'); return; }
+    setResetSaving(true); setResetError(''); setResetMsg('');
+    try {
+      const r = await apiPost<any>(`/api/v1/franchise/vendors/${resetVendor.id}/reset-password`, resetPw ? { new_password: resetPw } : {}, token);
+      setResetMsg(r.message || 'Password reset');
+      await load();
+      setTimeout(() => { setResetVendor(null); setResetPw(''); setResetConfirm(''); setResetMsg(''); }, 1600);
+    } catch (e: any) { setResetError(e?.message || 'Failed to reset password'); }
+    finally { setResetSaving(false); }
+  }
+
+  // Send set-password / activation link to the vendor
+  async function sendLink(v: Vendor) {
+    setVendors(prev => prev.map(x => x.id === v.id ? { ...x, sending: true } : x) as Vendor[]);
+    setActionError('');
+    try {
+      const r = await apiPost<any>(`/api/v1/franchise/vendors/${v.id}/resend-invite`, {}, token);
+      setActionError('');
+      setLinkMsg(`${v.invite_accepted_at ? 'Set-password link' : 'Invite'} emailed to ${r.sent_to}`);
+      setTimeout(() => setLinkMsg(''), 4000);
+    } catch (e: any) { setActionError(e?.message || 'Failed to send'); }
+    finally { setVendors(prev => prev.map(x => x.id === v.id ? { ...x, sending: false } : x) as Vendor[]); }
+  }
+
+  // Activate / deactivate a vendor (full control stays with the franchise admin)
+  async function toggleActive(v: Vendor) {
+    setVendors(prev => prev.map(x => x.id === v.id ? { ...x, toggling: true } : x) as Vendor[]);
+    setActionError('');
+    try {
+      await apiPatch(`/api/v1/franchise/vendors/${v.id}`, { is_active: !v.is_active }, token);
+      await load();
+    } catch (e: any) { setActionError(e?.message || 'Failed'); }
+    finally { setVendors(prev => prev.map(x => x.id === v.id ? { ...x, toggling: false } : x) as Vendor[]); }
+  }
+
   const filtered = vendors.filter(v =>
     v.company_name.toLowerCase().includes(search.toLowerCase()) ||
     v.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -134,6 +182,8 @@ export default function VendorsPage() {
           placeholder="Search vendors..."
           className="w-64 px-3 py-2 rounded-xl border border-gray-200 text-sm outline-none focus:border-primary/40"
         />
+        {linkMsg && <p className="mt-2 text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 inline-block">{linkMsg}</p>}
+        {actionError && <p className="mt-2 text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 inline-block">{actionError}</p>}
       </div>
 
       {loading ? (
@@ -212,20 +262,79 @@ export default function VendorsPage() {
               ) : null}
               {signError && <p className="mt-1 text-[10px] text-red-600">{signError}</p>}
 
+              {/* Admin controls — full control stays with the franchise admin */}
+              <div className="mt-3 grid grid-cols-3 gap-1.5">
+                <button onClick={() => { setResetVendor(v); setResetPw(''); setResetConfirm(''); setResetMsg(''); setResetError(''); }}
+                  className="py-1.5 rounded-lg border border-gray-200 text-[10px] font-semibold text-gray-600 hover:border-gray-400 transition-colors">
+                  Reset Password
+                </button>
+                <button onClick={() => sendLink(v)} disabled={v.sending}
+                  className="py-1.5 rounded-lg border border-amber-200 text-[10px] font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50 transition-colors">
+                  {v.sending ? 'Sending...' : v.invite_accepted_at ? 'Send PW Link' : 'Resend Invite'}
+                </button>
+                <button onClick={() => toggleActive(v)} disabled={v.toggling}
+                  className={'py-1.5 rounded-lg text-[10px] font-semibold disabled:opacity-50 transition-colors ' + (v.is_active === false ? 'text-green-700 border border-green-200 hover:bg-green-50' : 'text-red-600 border border-red-200 hover:bg-red-50')}>
+                  {v.toggling ? '...' : (v.is_active === false ? 'Reactivate' : 'Deactivate')}
+                </button>
+              </div>
+
               <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-50">
                 <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                   v.invite_accepted_at
                     ? 'bg-green-50 text-green-700'
                     : 'bg-amber-50 text-amber-700'
                 }`}>
-                  {v.invite_accepted_at ? 'Active' : 'Invite Pending'}
+                  {v.invite_accepted_at ? 'Activated' : 'Invite Pending'}
                 </span>
+                {v.is_active === false && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-red-50 text-red-600">Deactivated</span>
+                )}
                 <span className="text-[10px] text-gray-400">
                   {new Date(v.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' })}
                 </span>
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Reset Password Modal */}
+      {resetVendor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5">
+            <h2 className="text-sm font-bold text-gray-900">Reset Password</h2>
+            <p className="text-xs text-gray-400 mt-0.5 mb-3">{resetVendor.name} - {resetVendor.company_name}</p>
+            {resetError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mb-3">{resetError}</p>}
+            {resetMsg && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mb-3">{resetMsg}</p>}
+            {!resetMsg && (
+              <>
+                <div className="bg-amber-50 border border-amber-100 rounded-xl px-3 py-2 mb-3 text-[11px] text-amber-700">
+                  Leave the fields empty to reset to the default password <strong>Oakit@123</strong>.
+                  The vendor can set their own password using the link you email them.
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-medium text-gray-600">New password (optional)</label>
+                    <input type="password" className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" placeholder="Min 8 characters" value={resetPw} onChange={e => setResetPw(e.target.value)}/>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-gray-600">Confirm password</label>
+                    <input type="password" className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" placeholder="Repeat new password" value={resetConfirm} onChange={e => setResetConfirm(e.target.value)}/>
+                  </div>
+                </div>
+              </>
+            )}
+            <div className="flex gap-2 mt-4">
+              <button onClick={() => setResetVendor(null)} className="flex-1 py-2 rounded-xl border border-gray-200 text-sm text-gray-600">
+                {resetMsg ? 'Close' : 'Cancel'}
+              </button>
+              {!resetMsg && (
+                <button onClick={resetPassword} disabled={resetSaving} className="flex-1 py-2 rounded-xl text-white text-sm font-semibold disabled:opacity-50" style={{ background: '#1B4332' }}>
+                  {resetSaving ? 'Resetting...' : 'Reset Password'}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

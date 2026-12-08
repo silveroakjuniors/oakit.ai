@@ -26,11 +26,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const loadTheme = async () => {
       try {
-        const savedMode = localStorage.getItem('oakit-color-mode') as ColorMode | null;
-        if (savedMode === 'dark' || savedMode === 'light') {
-          setColorMode(savedMode);
-          document.documentElement.classList.toggle('dark', savedMode === 'dark');
-        }
+        // Dark mode has been removed from the app — always force light mode
+        // and clean up any stale 'dark' value left in localStorage
+        localStorage.removeItem('oakit-color-mode');
+        setColorMode('light');
+        document.documentElement.classList.remove('dark');
 
         const savedTheme = localStorage.getItem('oakit-theme');
         if (savedTheme) {
@@ -87,13 +87,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--color-error', palette.error);
   }, [palette, styleId]);
 
+  // Dark mode removed — toggle is a no-op, always stays light
   const toggleColorMode = () => {
-    setColorMode(prev => {
-      const next: ColorMode = prev === 'light' ? 'dark' : 'light';
-      localStorage.setItem('oakit-color-mode', next);
-      document.documentElement.classList.toggle('dark', next === 'dark');
-      return next;
-    });
+    localStorage.removeItem('oakit-color-mode');
+    document.documentElement.classList.remove('dark');
+    setColorMode('light');
   };
 
   const setTheme = async (newTheme: ThemeConfig) => {

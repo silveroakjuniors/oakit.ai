@@ -130,6 +130,9 @@ router.post('/partners/login', loginThrottle, async (req: Request, res: Response
 });
 
 // ── Vendor accept-invite ──────────────────────────────────────────────────────
+// Works for first-time activation AND for password changes: whenever the
+// franchise admin sends a link, a fresh invite_token is set and the vendor
+// can set a new password here (whether or not they activated before).
 router.post('/vendors/accept-invite', async (req: Request, res: Response) => {
   try {
     const { token, password } = req.body;
@@ -137,18 +140,25 @@ router.post('/vendors/accept-invite', async (req: Request, res: Response) => {
     if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
 
     const row = await pool.query(
-      `SELECT id, name, email FROM franchise_vendors
-       WHERE invite_token = $1 AND invite_accepted_at IS NULL`,
+      `SELECT id, name, email, invite_accepted_at FROM franchise_vendors
+       WHERE invite_token = $1`,
       [token]
     );
     if (row.rows.length === 0) return res.status(404).json({ error: 'Invalid or already used invite link' });
 
+    const wasActive = !!row.rows[0].invite_accepted_at;
     const hash = await bcrypt.hash(password, 12);
     await pool.query(
-      `UPDATE franchise_vendors SET password_hash=$1, is_active=true, invite_accepted_at=now(), invite_token=NULL WHERE id=$2`,
+      `UPDATE franchise_vendors
+       SET password_hash=$1, is_active=true,
+           invite_accepted_at=COALESCE(invite_accepted_at, now()), invite_token=NULL
+       WHERE id=$2`,
       [hash, row.rows[0].id]
     );
-    return res.json({ success: true, message: 'Account activated. You can now log in.' });
+    return res.json({
+      success: true,
+      message: wasActive ? 'Password updated. You can now log in with your new password.' : 'Account activated. You can now log in.',
+    });
   } catch (err) { console.error('[vendor accept-invite]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
