@@ -139,7 +139,7 @@ export default function VendorDashboard() {
   const [showNotifs, setShowNotifs] = useState(false);
   const [toast, setToast] = useState<Notif | null>(null);
   const topTimeRef = useRef<string>('');
-  const seenTimeRef = useRef<string>(localStorage.getItem('vendor_notif_seen') || '');
+  const seenTimeRef = useRef<string>('');
 
   const ACTION_LABELS: Record<string, string> = {
     ACTION_COMPLETED: 'Task Completed',
@@ -175,8 +175,18 @@ export default function VendorDashboard() {
       const list: Notif[] = await r.json();
       setNotifs(list);
       const newest = list[0]?.created_at || '';
-      if (initial) { topTimeRef.current = newest; return; }
+      if (initial) {
+        // On first load, record the cursor BUT compute badge from last-seen timestamp
+        topTimeRef.current = newest;
+        const seen = seenTimeRef.current;
+        if (seen && newest) {
+          const unreadNow = list.filter(n => new Date(n.created_at) > new Date(seen) && !isOwn(n)).length;
+          if (unreadNow > 0) setUnread(unreadNow);
+        }
+        return;
+      }
       if (!newest) return;
+      // Show toast for any activity added since last poll that the vendor didn't create
       const fresh = topTimeRef.current
         ? list.filter(n => new Date(n.created_at) > new Date(topTimeRef.current) && !isOwn(n))
         : [];
@@ -184,6 +194,7 @@ export default function VendorDashboard() {
         const t = fresh.find(n => n.action === 'ACTION_COMPLETED') || fresh[0];
         setToast(t);
         setUnread(u => u + fresh.length);
+        setTimeout(() => setToast(null), 8000);
       }
       topTimeRef.current = newest;
     } catch {}
@@ -210,19 +221,10 @@ export default function VendorDashboard() {
   useEffect(() => {
     const t0 = token();
     if (!t0) return;
+    // read last-seen from localStorage only on the client (not SSR)
+    seenTimeRef.current = localStorage.getItem('vendor_notif_seen') || '';
     pollNotifs(true);
-    // Count unread against what the vendor last saw (badge on login after being away)
-    fetch(`${API}/api/v1/vendor/notifications`, { headers: { Authorization: `Bearer ${t0}` } })
-      .then(r => r.ok ? r.json() : [])
-      .then((list: Notif[]) => {
-        const seen = seenTimeRef.current;
-        const unreadNow = seen
-          ? list.filter(n => new Date(n.created_at) > new Date(seen) && !isOwn(n)).length
-          : 0;
-        setUnread(unreadNow);
-      })
-      .catch(() => {});
-    const iv = setInterval(() => pollNotifs(false), 30000);
+    const iv = setInterval(() => pollNotifs(false), 15000);
     return () => clearInterval(iv);
   }, []);
 
