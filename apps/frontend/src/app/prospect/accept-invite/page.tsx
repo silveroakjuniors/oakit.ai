@@ -1,10 +1,23 @@
 ﻿'use client';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
 import { API_BASE } from '@/lib/api';
 import { CheckCircle2, Eye, EyeOff, Lock } from 'lucide-react';
 
 export default function ProspectAcceptInvite() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-gradient-to-br from-[#1B4332] to-[#0f2d20] flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+      </div>
+    }>
+      <AcceptInviteForm />
+    </Suspense>
+  );
+}
+
+function AcceptInviteForm() {
   const router = useRouter();
   const params = useSearchParams();
   const token = params.get('token') || '';
