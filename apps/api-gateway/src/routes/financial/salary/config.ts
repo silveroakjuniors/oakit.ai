@@ -61,7 +61,7 @@ router.get('/staff', async (req, res) => {
          LIMIT 1
        ) ol ON true
        WHERE u.school_id = $1
-         AND LOWER(COALESCE(u.role, r.name, 'staff')) NOT IN ('super_admin', 'franchise_admin', 'parent', 'student')
+         AND LOWER(COALESCE(u.role, r.name, 'staff')) NOT IN ('super_admin', 'franchise_admin', 'parent', 'student', 'admin')
          AND u.is_active = true
        ORDER BY u.name ASC`,
       [schoolId]

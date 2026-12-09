@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { apiGet, apiPost, apiPut, API_BASE } from '@/lib/api';
-import { getToken } from '@/lib/auth';
+import { getToken, getRole } from '@/lib/auth';
 import { Card, Button } from '@/components/ui';
 
 let salarySessionUnlocked = false;
@@ -48,6 +48,8 @@ interface WorkingDays {
 
 export default function SalaryPage() {
   const token = getToken() || '';
+  const userRole = getRole() || '';
+  const isPrincipal = userRole === 'principal';
   const [pinState, setPinState] = useState<PinState>(
     salarySessionUnlocked ? 'unlocked' : 'checking_pin_status'
   );
@@ -118,6 +120,12 @@ export default function SalaryPage() {
   const [cpConfirm, setCpConfirm] = useState('');
   const [cpError, setCpError] = useState('');
   const [cpLoading, setCpLoading] = useState(false);
+
+  // Terminate staff
+  const [terminateTarget, setTerminateTarget] = useState<StaffSalary | null>(null);
+  const [terminateReason, setTerminateReason] = useState('');
+  const [terminateLoading, setTerminateLoading] = useState(false);
+  const [terminateError, setTerminateError] = useState('');
 
   useEffect(() => {
     apiGet<{ permissions: string[] }>('/api/v1/financial/permissions', token)
@@ -387,6 +395,29 @@ export default function SalaryPage() {
     } catch (err: unknown) {
       setMarkPaidError(err instanceof Error ? err.message : 'Failed to mark as paid');
     } finally { setMarkPaidLoading(false); }
+  }
+
+  async function handleTerminate() {
+    if (!terminateTarget) return;
+    if (!terminateReason.trim()) { setTerminateError('Please enter a reason.'); return; }
+    setTerminateLoading(true);
+    setTerminateError('');
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/principal/hr/staff/${terminateTarget.user_id}/terminate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: terminateReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to terminate');
+      setTerminateTarget(null);
+      setTerminateReason('');
+      await loadStaff();
+    } catch (err: unknown) {
+      setTerminateError(err instanceof Error ? err.message : 'Failed to terminate');
+    } finally {
+      setTerminateLoading(false);
+    }
   }
 
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];

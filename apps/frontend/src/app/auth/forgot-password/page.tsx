@@ -3,7 +3,7 @@
 import { useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Button, Card, PasswordInput } from '@/components/ui';
+import { Button, Card, Input, PasswordInput } from '@/components/ui';
 import { apiPost } from '@/lib/api';
 
 type Step = 'init' | 'verify' | 'reset';
