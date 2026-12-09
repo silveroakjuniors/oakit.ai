@@ -134,13 +134,13 @@ router.post(
       const result = await pool.query(
         `INSERT INTO enquiries (
            school_id, student_name, parent_name, contact_number, email,
-           class_of_interest, child_age, enquiry_date, status, notes, created_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10)
+           class_of_interest, child_age, status, notes, created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8, $9)
          RETURNING *`,
         [
           schoolId, student_name.trim(), parent_name.trim(), cleaned,
           email.trim().toLowerCase(), class_of_interest?.trim() ?? null,
-          child_age?.trim() ?? null, enquiry_date ?? null,
+          child_age?.trim() ?? null,
           notes?.trim() ?? null, createdBy,
         ]
       );
