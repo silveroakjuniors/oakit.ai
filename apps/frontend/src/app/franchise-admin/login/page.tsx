@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { getToken, getRole, setToken, setRole } from '@/lib/auth';
 import { getApiBase } from '@/lib/api';
 import OakitLogo from '@/components/OakitLogo';
+import PasswordInput from '@/components/ui/PasswordInput';
 
 export default function FranchiseAdminLogin() {
   const router = useRouter();
@@ -86,12 +87,11 @@ export default function FranchiseAdminLogin() {
             </div>
             <div>
               <label className="text-xs font-medium text-white/60 block mb-1.5">Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 autoComplete="current-password"
-                className="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/30 text-sm focus:outline-none focus:border-white/50"
+                inputClassName="py-2.5 rounded-xl bg-white/10 border-white/20 text-white placeholder-white/30 focus:border-white/50"
                 placeholder="••••••••"
               />
             </div>

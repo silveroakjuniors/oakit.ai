@@ -3,7 +3,7 @@
 import { useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Button, Card, Input } from '@/components/ui';
+import { Button, Card, PasswordInput } from '@/components/ui';
 import { apiPost } from '@/lib/api';
 
 type Step = 'init' | 'verify' | 'reset';
@@ -116,9 +116,9 @@ export default function ForgotPasswordPage() {
             <>
               <h1 className="text-xl font-semibold text-gray-800 mb-2">Set New Password</h1>
               <form onSubmit={handleReset} className="flex flex-col gap-4">
-                <Input label="New Password" type="password" placeholder="At least 6 characters" value={newPassword}
+                <PasswordInput label="New Password" placeholder="At least 6 characters" value={newPassword}
                   onChange={e => setNewPassword(e.target.value)} required />
-                <Input label="Confirm Password" type="password" placeholder="Repeat password" value={confirmPassword}
+                <PasswordInput label="Confirm Password" placeholder="Repeat password" value={confirmPassword}
                   onChange={e => setConfirmPassword(e.target.value)} required />
                 {error && <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">{error}</div>}
                 <Button type="submit" loading={loading} className="w-full">Reset Password</Button>

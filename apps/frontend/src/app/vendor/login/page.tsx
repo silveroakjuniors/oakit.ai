@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { API_BASE } from '@/lib/api';
 import OakitLogo from '@/components/OakitLogo';
+import PasswordInput from '@/components/ui/PasswordInput';
 
 export default function VendorLoginPage() {
   const router = useRouter();
@@ -25,6 +26,11 @@ export default function VendorLoginPage() {
       localStorage.setItem('vendor_token', d.token);
       localStorage.setItem('vendor_name', d.name);
       localStorage.setItem('vendor_company', d.company_name || '');
+      if (d.last_login_at) {
+        localStorage.setItem('vendor_last_login', d.last_login_at);
+      } else {
+        localStorage.removeItem('vendor_last_login');
+      }
       router.push('/vendor');
     } catch (e: any) {
       setError(e.message);
@@ -61,11 +67,11 @@ export default function VendorLoginPage() {
           </div>
           <div>
             <label className="text-xs font-medium text-gray-600 block mb-1">Password</label>
-            <input
-              type="password" value={password}
+            <PasswordInput
+              value={password}
               onChange={e => setPassword(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && login()}
-              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-amber-400"
+              onKeyDown={(e: React.KeyboardEvent) => e.key === 'Enter' && login()}
+              inputClassName="py-2.5 rounded-xl border-gray-200 focus:border-amber-400"
               placeholder="Password"
             />
           </div>

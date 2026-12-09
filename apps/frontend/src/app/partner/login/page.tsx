@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { API_BASE } from '@/lib/api';
 import OakitLogo from '@/components/OakitLogo';
+import PasswordInput from '@/components/ui/PasswordInput';
 
 export default function PartnerLoginPage() {
   const router = useRouter();
@@ -37,8 +38,20 @@ export default function PartnerLoginPage() {
         </div>
         {error && <p className='text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mb-4'>{error}</p>}
         <div className='space-y-4'>
-          <div><label className='text-xs font-medium text-gray-600 block mb-1'>Email</label><input type='email' value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === 'Enter' && login()} className='w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-primary/40' placeholder='your@email.com'/></div>
-          <div><label className='text-xs font-medium text-gray-600 block mb-1'>Password</label><input type='password' value={password} onChange={e => setPassword(e.target.value)} onKeyDown={e => e.key === 'Enter' && login()} className='w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-primary/40' placeholder='Password'/></div>
+          <div>
+            <label className='text-xs font-medium text-gray-600 block mb-1'>Email</label>
+            <input type='email' value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === 'Enter' && login()} className='w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-primary/40' placeholder='your@email.com'/>
+          </div>
+          <div>
+            <label className='text-xs font-medium text-gray-600 block mb-1'>Password</label>
+            <PasswordInput
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              onKeyDown={(e: React.KeyboardEvent) => e.key === 'Enter' && login()}
+              inputClassName="py-2.5 rounded-xl border-gray-200 focus:border-primary/40"
+              placeholder='Password'
+            />
+          </div>
           <button onClick={login} disabled={loading} className='w-full py-3 rounded-xl bg-primary text-white text-sm font-bold disabled:opacity-50'>{loading ? 'Logging in...' : 'Log In'}</button>
         </div>
       </div>

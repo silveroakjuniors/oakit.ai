@@ -1,8 +1,10 @@
 'use client';
+'use client';
 import { useState, useEffect } from 'react';
 import { apiGet, apiPost, apiPatch } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 import Link from 'next/link';
+import PasswordInput from '@/components/ui/PasswordInput';
 
 interface Vendor {
   id: string; name: string; company_name: string; email: string; mobile: string;
@@ -371,11 +373,23 @@ export default function VendorsPage() {
                 <div className="space-y-3">
                   <div>
                     <label className="text-xs font-medium text-gray-600">New password (optional)</label>
-                    <input type="password" className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" placeholder="Min 8 characters" value={resetPw} onChange={e => setResetPw(e.target.value)}/>
+                    <PasswordInput
+                      wrapperClassName="mt-1"
+                      inputClassName="py-2 rounded-lg border-gray-200 text-sm"
+                      placeholder="Min 8 characters"
+                      value={resetPw}
+                      onChange={e => setResetPw(e.target.value)}
+                    />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-gray-600">Confirm password</label>
-                    <input type="password" className="w-full mt-1 px-3 py-2 rounded-lg border border-gray-200 text-sm" placeholder="Repeat new password" value={resetConfirm} onChange={e => setResetConfirm(e.target.value)}/>
+                    <PasswordInput
+                      wrapperClassName="mt-1"
+                      inputClassName="py-2 rounded-lg border-gray-200 text-sm"
+                      placeholder="Repeat new password"
+                      value={resetConfirm}
+                      onChange={e => setResetConfirm(e.target.value)}
+                    />
                   </div>
                 </div>
               </>

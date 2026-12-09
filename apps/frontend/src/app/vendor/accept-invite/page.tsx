@@ -3,6 +3,7 @@ import { useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { API_BASE } from '@/lib/api';
 import OakitLogo from '@/components/OakitLogo';
+import PasswordInput from '@/components/ui/PasswordInput';
 
 function AcceptInviteInner() {
   const sp = useSearchParams();
@@ -64,20 +65,20 @@ function AcceptInviteInner() {
             )}
             <div>
               <label className="text-xs font-medium text-gray-600 block mb-1">New Password</label>
-              <input
-                type="password" value={password}
+              <PasswordInput
+                value={password}
                 onChange={e => setPassword(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-amber-400"
+                inputClassName="py-2.5 rounded-xl border-gray-200 focus:border-amber-400"
                 placeholder="Minimum 8 characters"
               />
             </div>
             <div>
               <label className="text-xs font-medium text-gray-600 block mb-1">Confirm Password</label>
-              <input
-                type="password" value={confirm}
+              <PasswordInput
+                value={confirm}
                 onChange={e => setConfirm(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && submit()}
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-amber-400"
+                onKeyDown={(e: React.KeyboardEvent) => e.key === 'Enter' && submit()}
+                inputClassName="py-2.5 rounded-xl border-gray-200 focus:border-amber-400"
                 placeholder="Repeat password"
               />
             </div>
