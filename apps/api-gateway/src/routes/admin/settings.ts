@@ -163,8 +163,8 @@ router.put('/', async (req: Request, res: Response) => {
         `INSERT INTO school_settings (school_id, google_drive_enabled, google_drive_folder_id, updated_at)
          VALUES ($1, $2, $3, now())
          ON CONFLICT (school_id) DO UPDATE
-         SET google_drive_enabled   = COALESCE(EXCLUDED.google_drive_enabled,   google_drive_enabled),
-             google_drive_folder_id = COALESCE(EXCLUDED.google_drive_folder_id, google_drive_folder_id),
+         SET google_drive_enabled   = COALESCE(EXCLUDED.google_drive_enabled,   school_settings.google_drive_enabled),
+             google_drive_folder_id = COALESCE(EXCLUDED.google_drive_folder_id, school_settings.google_drive_folder_id),
              updated_at = now()`,
         [
           school_id,
