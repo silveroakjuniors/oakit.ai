@@ -179,10 +179,28 @@ function AddEnquiryModal({
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
+  const [dupWarning, setDupWarning] = useState<{ student_name: string; status: string; created_at: string } | null>(null);
+  const [dupChecking, setDupChecking] = useState(false);
 
   function set(field: keyof AddEnquiryForm, value: string) {
     setForm(f => ({ ...f, [field]: value }));
     setErrors(e => ({ ...e, [field]: '' }));
+    if (field === 'contact_number') setDupWarning(null);
+  }
+
+  async function checkPhone(value: string) {
+    const cleaned = value.replace(/\D/g, '');
+    if (cleaned.length !== 10) return;
+    setDupChecking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/admin/enquiries/check-phone?phone=${cleaned}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.exists) setDupWarning(data.enquiry);
+      else setDupWarning(null);
+    } catch { /* ignore */ }
+    finally { setDupChecking(false); }
   }
 
   function validate(): boolean {
@@ -330,9 +348,22 @@ function AddEnquiryModal({
                     inputMode="numeric"
                     value={form.contact_number}
                     onChange={e => set('contact_number', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    onBlur={e => checkPhone(e.target.value)}
                     placeholder="10-digit mobile"
                     className={`w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 ${errors.contact_number ? 'border-red-400 bg-red-50/40' : 'border-gray-200'}`}
                   />
+                  {dupChecking && <p className="text-xs text-gray-400 mt-1">Checking...</p>}
+                  {dupWarning && (
+                    <div className="mt-1.5 flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
+                      <AlertCircle size={14} className="text-amber-500 mt-0.5 shrink-0" />
+                      <p className="text-xs text-amber-800 leading-relaxed">
+                        An enquiry already exists for this number —&nbsp;
+                        <strong>{dupWarning.student_name}</strong> ({dupWarning.status}),
+                        recorded on {new Date(dupWarning.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.
+                        You can still save a new one if needed.
+                      </p>
+                    </div>
+                  )}
                   {errors.contact_number && <p className="text-xs text-red-500 mt-1">{errors.contact_number}</p>}
                 </div>
                 <div>
