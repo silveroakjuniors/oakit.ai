@@ -77,6 +77,9 @@ export default function ProspectLogin() {
               {loading ? 'Signing in...' : 'Sign In to Portal'}
             </button>
           </form>
+          <p className="text-center text-xs text-gray-400 mt-3">
+            <a href="/auth/forgot-password" className="text-[#1B4332] font-semibold">Forgot your password?</a>
+          </p>
           <p className="text-center text-xs text-gray-400 mt-5">
             New here? Scan the QR code or visit <a href="/franchise-enquiry" className="text-[#1B4332] font-semibold">franchise enquiry</a>
           </p>

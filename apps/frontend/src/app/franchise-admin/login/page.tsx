@@ -94,6 +94,9 @@ export default function FranchiseAdminLogin() {
                 inputClassName="py-2.5 rounded-xl bg-white/10 border-white/20 text-white placeholder-white/30 focus:border-white/50"
                 placeholder="••••••••"
               />
+              <div className="text-right mt-1.5">
+                <a href="/auth/forgot-password" className="text-xs text-white/40 hover:text-white/70">Forgot password?</a>
+              </div>
             </div>
             <button
               type="submit"

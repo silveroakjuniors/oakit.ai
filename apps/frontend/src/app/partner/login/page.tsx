@@ -51,6 +51,9 @@ export default function PartnerLoginPage() {
               inputClassName="py-2.5 rounded-xl border-gray-200 focus:border-primary/40"
               placeholder='Password'
             />
+            <div className="text-right mt-1.5">
+              <a href="/auth/forgot-password" className="text-xs text-gray-400 hover:text-gray-600">Forgot password?</a>
+            </div>
           </div>
           <button onClick={login} disabled={loading} className='w-full py-3 rounded-xl bg-primary text-white text-sm font-bold disabled:opacity-50'>{loading ? 'Logging in...' : 'Log In'}</button>
         </div>
