@@ -15,6 +15,7 @@ export default function ForgotPasswordPage() {
 
   // Step state
   const [step, setStep] = useState<Step>('request');
+  const [hasSqFallback, setHasSqFallback] = useState(false);
 
   // Request form
   const [identifier, setIdentifier] = useState('');
@@ -60,27 +61,29 @@ export default function ForgotPasswordPage() {
       }
 
       if (data.contact_admin) {
-        if (data.fallback_security_question) {
-          // School user with no email — offer security question fallback
-          // Silently initiate the security question flow
-          try {
-            const initData = await apiPost<{ user_id: string; question: string; account_type: string }>(
-              '/api/v1/auth/forgot-password/init',
-              { school_code: schoolCode.trim().toLowerCase(), mobile: identifier.replace(/\D/g, '') }
-            );
-            setSqUserId(initData.user_id);
-            setSqQuestion(initData.question);
-            setSqAccountType(initData.account_type || 'staff');
-            setStep('security_question');
-          } catch {
-            setStep('no_email');
-          }
-        } else {
-          setStep('no_email');
-        }
+        setHasSqFallback(!!data.fallback_security_question);
+        setStep('no_email');
       }
     } catch (err: any) {
       setError(err.message || 'Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function initSecurityQuestion() {
+    setLoading(true); setError('');
+    try {
+      const initData = await apiPost<{ user_id: string; question: string; account_type: string }>(
+        '/api/v1/auth/forgot-password/init',
+        { school_code: schoolCode.trim().toLowerCase(), mobile: identifier.replace(/\D/g, '') }
+      );
+      setSqUserId(initData.user_id);
+      setSqQuestion(initData.question);
+      setSqAccountType(initData.account_type || 'staff');
+      setStep('security_question');
+    } catch (err: any) {
+      setError(err.message || 'Could not load security question. Please contact your admin.');
     } finally {
       setLoading(false);
     }
@@ -222,12 +225,39 @@ export default function ForgotPasswordPage() {
               <div className="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
                 <AlertCircle size={28} className="text-amber-600" />
               </div>
-              <h2 className="text-lg font-bold text-gray-900 mb-2">No email on file</h2>
-              <p className="text-sm text-gray-500 mb-6 leading-relaxed">
-                Your account doesn't have an email address saved, so we can't send a reset link.
-                <br /><br />
-                Please contact your administrator and ask them to update your email address. Once added, you can use this page to reset your password.
-              </p>
+              <h2 className="text-lg font-bold text-gray-900 mb-3">No email address on file</h2>
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-4 mb-5 text-left">
+                <p className="text-sm text-amber-800 font-semibold mb-1">Your account does not have an email address saved.</p>
+                <p className="text-sm text-amber-700 leading-relaxed">
+                  Without an email address, we cannot send you a password reset link.
+                  Please contact your school administrator and ask them to update your email address.
+                  Once your email is added, you can use the forgot password option to receive a reset link directly.
+                </p>
+              </div>
+
+              {hasSqFallback && (
+                <div className="mb-5">
+                  <div className="border-t border-gray-100 pt-4 mt-2">
+                    <p className="text-xs text-gray-400 mb-3">
+                      Alternatively, if you have set a security question, you can use that to reset your password now.
+                    </p>
+                    <button
+                      onClick={initSecurityQuestion}
+                      disabled={loading}
+                      className="w-full py-3 rounded-2xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50 flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {loading && <Loader2 size={14} className="animate-spin" />}
+                      Use security question instead
+                    </button>
+                    {error && (
+                      <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700 mt-3">
+                        <AlertCircle size={14} className="mt-0.5 shrink-0" />{error}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <Link href="/login" className="text-sm text-primary font-medium hover:underline">
                 Back to login
               </Link>
