@@ -1,4 +1,5 @@
 'use client';
+'use client';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { API_BASE } from '@/lib/api';
@@ -16,6 +17,7 @@ interface ChecklistItem {
 interface VendorDoc {
   id: string; file_name: string; mime_type: string; file_size_bytes: number;
   category: string; notes: string; created_at: string; checklist_item_title: string | null;
+  uploaded_by: 'vendor' | 'franchisor';
 }
 interface ProgressEntry {
   id: string; comment: string; by_name: string; by_role: string;
@@ -72,7 +74,7 @@ export default function VendorDashboard() {
   const [activeProject, setActiveProject] = useState<Project | null>(null);
   const [docs, setDocs] = useState<VendorDoc[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'tasks' | 'meetings' | 'progress' | 'documents'>('tasks');
+  const [tab, setTab] = useState<'tasks' | 'meetings' | 'progress' | 'documents' | 'brief'>('tasks');
   const [updating, setUpdating] = useState<string | null>(null);
 
   // Documents tab upload state
@@ -122,111 +124,44 @@ export default function VendorDashboard() {
   const [agreementError, setAgreementError] = useState('');
   const [agreementOk, setAgreementOk] = useState('');
 
+  // Reset password
+  const [showResetPw, setShowResetPw] = useState(false);
+  const [resetPwLoading, setResetPwLoading] = useState(false);
+  const [resetPwPreview, setResetPwPreview] = useState<{ html: string; to: string; subject: string } | null>(null);
+  const [resetPwSending, setResetPwSending] = useState(false);
+  const [resetPwDone, setResetPwDone] = useState(false);
+  const [resetPwError, setResetPwError] = useState('');
+
+  // Brief tab
+  const [briefHtml, setBriefHtml] = useState('');
+  const [briefLoading, setBriefLoading] = useState(false);
+
   function token() { return localStorage.getItem('vendor_token') || ''; }
   function logout() {
     ['vendor_token', 'vendor_name', 'vendor_company'].forEach(k => localStorage.removeItem(k));
     router.push('/vendor/login');
   }
 
-  // ── Notifications (updates from franchise admins + own project activity) ────
-  interface Notif {
+  // ── Login summary popup (shown once per session on login) ────────────────
+  interface ActivityItem {
     id: string; project_id: string; project_name: string; action: string;
     entity_type: string; details: string; created_at: string;
     actor_user_name: string | null; actor_vendor_name: string | null;
   }
-  const [notifs, setNotifs] = useState<Notif[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [showNotifs, setShowNotifs] = useState(false);
-  const [toast, setToast] = useState<Notif | null>(null);
-  const topTimeRef = useRef<string>('');
-  const seenTimeRef = useRef<string>('');
-
   const ACTION_LABELS: Record<string, string> = {
-    ACTION_COMPLETED: 'Task Completed',
-    TASK_STATUS_UPDATED: 'Task Status Updated',
-    ITEM_STATUS_UPDATED: 'Task Status Updated',
-    ITEM_UPDATED: 'Task Updated',
-    FRANCHISOR_APPROVED: 'Approved by Franchisor',
-    CHANGES_REQUESTED: 'Changes Requested',
-    DOCUMENT_UPLOADED: 'Document Uploaded',
-    MEETING_RECORDED: 'Meeting Recorded',
-    AGREEMENT_SIGNED: 'Agreement Signed',
-    AGREEMENT_UPLOADED: 'Agreement Uploaded',
-    CREATIVE_DELIVERED: 'Creative Delivered',
-    CREATIVE_REQUESTED: 'Creative Requested',
-    INPUT_SUBMITTED: 'Partner Input Submitted',
-    DIGITAL_SIGNOFF: 'Digital Sign-off',
-    COMMENT_ADDED: 'Comment Added',
-    PHYSICAL_DOC_RECEIVED: 'Physical Document Received',
-    PROJECT_CREATED: 'Project Created',
+    ACTION_COMPLETED: 'Task Completed', TASK_STATUS_UPDATED: 'Task Updated',
+    ITEM_STATUS_UPDATED: 'Task Updated', FRANCHISOR_APPROVED: 'Approved by Franchisor',
+    CHANGES_REQUESTED: 'Changes Requested', DOCUMENT_UPLOADED: 'Document Uploaded',
+    MEETING_RECORDED: 'Meeting Recorded', AGREEMENT_SIGNED: 'Agreement Signed',
   };
-
-  function notifTitle(n: Notif): string {
-    try { const d = JSON.parse(n.details || '{}'); if (d.title) return d.title; if (d.file_name) return d.file_name; } catch {}
-    return n.entity_type.replace(/_/g, ' ');
+  function actLabel(a: ActivityItem): string {
+    return ACTION_LABELS[a.action] || a.action.replace(/_/g, ' ').toLowerCase();
   }
-
-  function isOwn(n: Notif): boolean { return !!n.actor_vendor_name; }
-
-  async function pollNotifs(initial: boolean) {
-    try {
-      const r = await fetch(`${API}/api/v1/vendor/notifications`, { headers: { Authorization: `Bearer ${token()}` } });
-      if (!r.ok) return;
-      const list: Notif[] = await r.json();
-      setNotifs(list);
-      const newest = list[0]?.created_at || '';
-      if (initial) {
-        // On first load, record the cursor BUT compute badge from last-seen timestamp
-        topTimeRef.current = newest;
-        const seen = seenTimeRef.current;
-        if (seen && newest) {
-          const unreadNow = list.filter(n => new Date(n.created_at) > new Date(seen) && !isOwn(n)).length;
-          if (unreadNow > 0) setUnread(unreadNow);
-        }
-        return;
-      }
-      if (!newest) return;
-      // Show toast for any activity added since last poll that the vendor didn't create
-      const fresh = topTimeRef.current
-        ? list.filter(n => new Date(n.created_at) > new Date(topTimeRef.current) && !isOwn(n))
-        : [];
-      if (fresh.length > 0) {
-        const t = fresh.find(n => n.action === 'ACTION_COMPLETED') || fresh[0];
-        setToast(t);
-        setUnread(u => u + fresh.length);
-        setTimeout(() => setToast(null), 8000);
-      }
-      topTimeRef.current = newest;
-    } catch {}
+  function actDetail(a: ActivityItem): string {
+    try { const d = JSON.parse(a.details || '{}'); return d.title || d.file_name || ''; } catch { return ''; }
   }
-
-  function openNotifs() {
-    setShowNotifs(s => !s);
-    if (!showNotifs) {
-      const newest = notifs[0]?.created_at || new Date().toISOString();
-      seenTimeRef.current = newest;
-      localStorage.setItem('vendor_notif_seen', newest);
-      setUnread(0);
-    }
-  }
-
-  function viewNotifDetails(n: Notif) {
-    setToast(null);
-    setShowNotifs(false);
-    setTab('tasks');
-    const proj = projects.find(p => p.id === n.project_id);
-    if (proj && (!activeProject || activeProject.id !== n.project_id)) loadProjectDetail(n.project_id);
-  }
-
-  useEffect(() => {
-    const t0 = token();
-    if (!t0) return;
-    // read last-seen from localStorage only on the client (not SSR)
-    seenTimeRef.current = localStorage.getItem('vendor_notif_seen') || '';
-    pollNotifs(true);
-    const iv = setInterval(() => pollNotifs(false), 15000);
-    return () => clearInterval(iv);
-  }, []);
+  const [loginSummary, setLoginSummary] = useState<ActivityItem[]>([]);
+  const [showLoginSummary, setShowLoginSummary] = useState(false);
 
   useEffect(() => {
     const t = token();
@@ -239,6 +174,10 @@ export default function VendorDashboard() {
   useEffect(() => {
     if (tab === 'progress' && activeProject) loadAllProgress(activeProject.id);
   }, [tab, activeProject?.id]);
+
+  useEffect(() => {
+    if (tab === 'brief') loadBrief();
+  }, [tab]);
 
   useEffect(() => {
     if (tab === 'meetings' && activeProject) {
@@ -474,6 +413,51 @@ export default function VendorDashboard() {
     } catch {} finally { setItemUploading(null); }
   }
 
+  async function requestResetPwPreview() {
+    setResetPwLoading(true); setResetPwError(''); setResetPwPreview(null);
+    try {
+      // Vendor calls the franchise-admin's pw-link-preview endpoint using their own token
+      // The backend looks up the vendor by JWT identity
+      const r = await fetch(`${API}/api/v1/vendor/reset-password-preview`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Failed to generate reset link');
+      setResetPwPreview(d);
+    } catch (e: any) { setResetPwError(e.message); }
+    finally { setResetPwLoading(false); }
+  }
+
+  async function sendResetPwEmail() {
+    setResetPwSending(true); setResetPwError('');
+    try {
+      const r = await fetch(`${API}/api/v1/vendor/reset-password-send`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Failed to send email');
+      setResetPwDone(true);
+    } catch (e: any) { setResetPwError(e.message); }
+    finally { setResetPwSending(false); }
+  }
+
+  async function loadBrief() {
+    if (briefHtml) return; // already loaded
+    setBriefLoading(true);
+    try {
+      const r = await fetch(`${API}/api/v1/vendor/brief`, {
+        headers: { Authorization: `Bearer ${token()}` },
+      });
+      if (r.ok) {
+        const text = await r.text();
+        setBriefHtml(text);
+      }
+    } catch { /* ignore */ }
+    finally { setBriefLoading(false); }
+  }
+
   async function deleteDoc(docId: string) {
     if (!activeProject) return;
     try {
@@ -529,6 +513,12 @@ export default function VendorDashboard() {
             </button>
             <button onClick={logout} className="text-xs text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg hover:bg-gray-100">
               Sign out
+            </button>
+            <button
+              onClick={() => { setShowResetPw(true); setResetPwPreview(null); setResetPwDone(false); setResetPwError(''); }}
+              className="text-xs text-amber-600 hover:text-amber-700 px-3 py-1.5 rounded-lg hover:bg-amber-50 font-medium border border-amber-200"
+            >
+              Reset Password
             </button>
           </div>
         </div>
@@ -630,15 +620,16 @@ export default function VendorDashboard() {
             </div>
 
             {/* Tabs */}
-            <div className="flex border-b border-gray-100">
-              {(['tasks', 'meetings', 'progress', 'documents'] as const).map(t => (
+            <div className="flex border-b border-gray-100 overflow-x-auto">
+              {(['tasks', 'meetings', 'progress', 'documents', 'brief'] as const).map(t => (
                 <button key={t} onClick={() => setTab(t)}
-                  className={`px-5 py-2.5 text-sm font-semibold capitalize transition-colors border-b-2 -mb-px
+                  className={`px-5 py-2.5 text-sm font-semibold capitalize transition-colors border-b-2 -mb-px whitespace-nowrap
                     ${tab === t ? 'border-amber-500 text-amber-700' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
                   {t === 'tasks' ? `Tasks (${myTasks.length})`
                     : t === 'meetings' ? `Meetings (${meetings.length})`
                     : t === 'progress' ? 'View Progress'
-                    : `Documents (${docs.length})`}
+                    : t === 'documents' ? `Documents (${docs.length})`
+                    : 'Brief'}
                 </button>
               ))}
             </div>
@@ -1076,36 +1067,94 @@ export default function VendorDashboard() {
 
                 {docs.length === 0 ? (
                   <div className="text-center py-8 bg-white rounded-2xl border border-gray-100">
-                    <p className="text-sm text-gray-400">No documents uploaded yet.</p>
+                    <p className="text-sm text-gray-400">No documents yet.</p>
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {docs.map(doc => (
-                      <div key={doc.id} className="bg-white border border-gray-100 rounded-xl px-4 py-3 flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-gray-100">
-                          <svg className="w-5 h-5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                          </svg>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-800 truncate">{doc.file_name}</p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[10px] text-gray-400">{formatBytes(doc.file_size_bytes)}</span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold capitalize">{doc.category}</span>
-                            {doc.checklist_item_title && <span className="text-[10px] text-gray-400 truncate max-w-[120px]">{doc.checklist_item_title}</span>}
+                    {/* Group: shared by franchisor */}
+                    {docs.filter(d => d.uploaded_by === 'franchisor').length > 0 && (
+                      <>
+                        <p className="text-[10px] font-bold text-green-700 uppercase tracking-widest px-1 mt-2">Shared by Franchisor</p>
+                        {docs.filter(d => d.uploaded_by === 'franchisor').map(doc => (
+                          <div key={doc.id} className="bg-green-50 border border-green-100 rounded-xl px-4 py-3 flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-green-100">
+                              <svg className="w-5 h-5 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                              </svg>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium text-gray-800 truncate">{doc.file_name}</p>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                <span className="text-[10px] text-gray-400">{formatBytes(doc.file_size_bytes)}</span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 font-semibold capitalize">{doc.category}</span>
+                                {doc.checklist_item_title && <span className="text-[10px] text-gray-400 truncate max-w-[120px]">{doc.checklist_item_title}</span>}
+                              </div>
+                            </div>
+                            <a href={`${API}/api/v1/vendor/documents/${doc.id}/download`}
+                              target="_blank" rel="noopener noreferrer"
+                              className="text-[10px] px-2.5 py-1.5 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700 shrink-0">
+                              View
+                            </a>
                           </div>
-                          {doc.notes && <p className="text-[10px] text-gray-400 mt-0.5 truncate">{doc.notes}</p>}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[10px] text-gray-400">{formatDate(doc.created_at)}</span>
-                          <button onClick={() => deleteDoc(doc.id)} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                        ))}
+                      </>
+                    )}
+                    {/* Group: uploaded by vendor */}
+                    {docs.filter(d => d.uploaded_by === 'vendor').length > 0 && (
+                      <>
+                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest px-1 mt-3">Uploaded by You</p>
+                        {docs.filter(d => d.uploaded_by === 'vendor').map(doc => (
+                          <div key={doc.id} className="bg-white border border-gray-100 rounded-xl px-4 py-3 flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-gray-100">
+                              <svg className="w-5 h-5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                              </svg>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium text-gray-800 truncate">{doc.file_name}</p>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                <span className="text-[10px] text-gray-400">{formatBytes(doc.file_size_bytes)}</span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold capitalize">{doc.category}</span>
+                                {doc.checklist_item_title && <span className="text-[10px] text-gray-400 truncate max-w-[120px]">{doc.checklist_item_title}</span>}
+                              </div>
+                              {doc.notes && <p className="text-[10px] text-gray-400 mt-0.5 truncate">{doc.notes}</p>}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[10px] text-gray-400">{formatDate(doc.created_at)}</span>
+                              <button onClick={() => deleteDoc(doc.id)} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── BRIEF TAB ── */}
+            {tab === 'brief' && (
+              <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
+                {briefLoading ? (
+                  <div className="flex items-center justify-center py-16 gap-2 text-gray-400">
+                    <div className="w-5 h-5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: '#E8960C', borderTopColor: 'transparent' }}/>
+                    <span className="text-sm">Loading brief...</span>
+                  </div>
+                ) : briefHtml ? (
+                  <iframe
+                    srcDoc={briefHtml}
+                    className="w-full border-0"
+                    style={{ minHeight: '80vh' }}
+                    sandbox="allow-same-origin"
+                    title="Oakit Platform Brief"
+                  />
+                ) : (
+                  <div className="text-center py-16">
+                    <p className="text-sm text-gray-400">Brief not available. Please contact your project manager.</p>
                   </div>
                 )}
               </div>
@@ -1114,7 +1163,83 @@ export default function VendorDashboard() {
         )}
       </div>
 
-      {/* ── Record Meeting Modal ── */}
+      {/* ── Reset Password Modal ── */}
+      {showResetPw && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+              <p className="text-sm font-bold text-gray-900">Reset Password</p>
+              <button onClick={() => { setShowResetPw(false); setResetPwPreview(null); setResetPwDone(false); setResetPwError(''); }}
+                className="text-gray-400 hover:text-gray-600">
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+            <div className="p-5">
+              {resetPwDone ? (
+                <div className="text-center py-4">
+                  <div className="w-14 h-14 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-3">
+                    <svg className="w-7 h-7 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                  </div>
+                  <p className="text-sm font-bold text-gray-900 mb-1">Email sent!</p>
+                  <p className="text-xs text-gray-500">Check your inbox for the password reset link. The link is valid for 1 hour.</p>
+                  <button onClick={() => { setShowResetPw(false); setResetPwDone(false); }}
+                    className="mt-4 px-6 py-2 rounded-xl text-white text-sm font-semibold"
+                    style={{ background: '#E8960C' }}>
+                    Done
+                  </button>
+                </div>
+              ) : !resetPwPreview ? (
+                <div>
+                  <p className="text-sm text-gray-600 mb-5">
+                    We will send a password reset link to your registered email address. Click below to generate and send the link.
+                  </p>
+                  {resetPwError && (
+                    <div className="bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-4">
+                      <p className="text-xs text-red-600">{resetPwError}</p>
+                    </div>
+                  )}
+                  <button onClick={requestResetPwPreview} disabled={resetPwLoading}
+                    className="w-full py-3 rounded-xl text-white text-sm font-semibold disabled:opacity-50"
+                    style={{ background: '#1B4332' }}>
+                    {resetPwLoading ? 'Generating...' : 'Send Reset Link to My Email'}
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 mb-4 space-y-1.5">
+                    <div className="flex gap-2 text-xs"><span className="font-semibold text-gray-500 w-14">To</span><span className="text-gray-800">{resetPwPreview.to}</span></div>
+                    <div className="flex gap-2 text-xs"><span className="font-semibold text-gray-500 w-14">Subject</span><span className="text-gray-700">{resetPwPreview.subject}</span></div>
+                  </div>
+                  <div className="border border-gray-100 rounded-xl overflow-hidden mb-4">
+                    <iframe srcDoc={resetPwPreview.html} className="w-full border-0" style={{ height: '300px' }}
+                      sandbox="allow-same-origin" title="Email preview"/>
+                  </div>
+                  {resetPwError && (
+                    <div className="bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-3">
+                      <p className="text-xs text-red-600">{resetPwError}</p>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <button onClick={() => setResetPwPreview(null)}
+                      className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50">
+                      Back
+                    </button>
+                    <button onClick={sendResetPwEmail} disabled={resetPwSending}
+                      className="flex-1 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50"
+                      style={{ background: '#E8960C' }}>
+                      {resetPwSending ? 'Sending...' : 'Send Email'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       {showMeetingForm && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto">

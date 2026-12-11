@@ -60,6 +60,11 @@ export default function ForgotPasswordPage() {
         return;
       }
 
+      if (data.not_found) {
+        setError(data.message);
+        return;
+      }
+
       if (data.contact_admin) {
         setHasSqFallback(!!data.fallback_security_question);
         setStep('no_email');

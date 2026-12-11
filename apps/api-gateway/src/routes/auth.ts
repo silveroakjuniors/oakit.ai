@@ -770,7 +770,7 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
     id: string,
     emailCol: string,
     email: string | null,
-    name: string
+    greeting: string   // e.g. "Priya Sharma, OAK Guide" or "Priya, parent of Arjun"
   ) {
     if (!email) return { sent: false, reason: 'no_email' };
     const token = crypto.randomBytes(32).toString('hex');
@@ -789,9 +789,9 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
     <div style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:3px;letter-spacing:1px;text-transform:uppercase;">Password Reset</div>
   </td></tr>
   <tr><td style="padding:36px;">
-    <p style="margin:0 0 8px;font-size:16px;font-weight:700;color:#111827;">Hi ${name},</p>
+    <p style="margin:0 0 16px;font-size:16px;font-weight:700;color:#111827;">Dear ${greeting},</p>
     <p style="margin:0 0 20px;font-size:14px;color:#374151;line-height:1.6;">
-      We received a request to reset your password. Click the button below to set a new one.
+      We received a request to reset your Oakit password. Click the button below to set a new one.
       This link is valid for <strong>1 hour</strong>.
     </p>
     <table cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
@@ -801,7 +801,7 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
     </table>
     <p style="margin:0 0 8px;font-size:12px;color:#9CA3AF;">If the button doesn't work, copy this link:</p>
     <p style="margin:0 0 20px;font-size:12px;color:#1B4332;word-break:break-all;">${resetUrl}</p>
-    <p style="margin:0;font-size:12px;color:#9CA3AF;">If you didn't request a password reset, you can safely ignore this email.</p>
+    <p style="margin:0;font-size:12px;color:#9CA3AF;">If you did not request this, you can safely ignore this email — your password will not change.</p>
   </td></tr>
   <tr><td style="background:#1B4332;padding:20px 36px;text-align:center;">
     <p style="margin:0;font-size:11px;color:rgba(255,255,255,0.5);">
@@ -811,7 +811,7 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
 </table>
 </td></tr></table>
 </body></html>`;
-    await sendMail({ to: email, subject: 'Reset your Oakit password', html });
+    await sendMail({ to: email, subject: 'Reset your Oakit password — Silver Oak Juniors', html });
     return { sent: true };
   }
 
@@ -826,25 +826,26 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
     // ── 1. Franchise vendors (email login) ───────────────────────────────────
     if (isEmail) {
       const vRow = await pool.query(
-        `SELECT id, name, email FROM franchise_vendors WHERE email=$1 AND is_active=true`,
+        `SELECT id, name, email, company_name FROM franchise_vendors WHERE email=$1 AND is_active=true`,
         [id]
       );
       if (vRow.rows.length > 0) {
         const v = vRow.rows[0];
-        await issueAndSend('franchise_vendors', 'id', v.id, 'email', v.email, v.name);
-        return res.json({ sent: true, message: `A reset link has been sent to ${v.email}` });
+        const greeting = `${v.name}${v.company_name ? ` (${v.company_name})` : ''}`;
+        await issueAndSend('franchise_vendors', 'id', v.id, 'email', v.email, greeting);
+        return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(v.email)}` });
       }
 
       // ── 2. Franchise partners ─────────────────────────────────────────────
       const pRow = await pool.query(
-        `SELECT id, name, email FROM franchise_partners WHERE (email=$1 OR official_email=$1) AND is_active=true`,
+        `SELECT id, name, email, official_email FROM franchise_partners WHERE (email=$1 OR official_email=$1) AND is_active=true`,
         [id]
       );
       if (pRow.rows.length > 0) {
         const p = pRow.rows[0];
         const email = p.email || p.official_email;
-        await issueAndSend('franchise_partners', 'id', p.id, 'email', email, p.name);
-        return res.json({ sent: true, message: `A reset link has been sent to ${email}` });
+        await issueAndSend('franchise_partners', 'id', p.id, 'email', email, `${p.name}, Franchise Partner`);
+        return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(email)}` });
       }
 
       // ── 3. Franchise prospects ────────────────────────────────────────────
@@ -855,19 +856,23 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
       if (prRow.rows.length > 0) {
         const pr = prRow.rows[0];
         await issueAndSend('franchise_prospects', 'id', pr.id, 'email', pr.email, pr.name);
-        return res.json({ sent: true, message: `A reset link has been sent to ${pr.email}` });
+        return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(pr.email)}` });
       }
 
       // ── 4. Franchise admin / school staff with email ──────────────────────
       const uRow = await pool.query(
-        `SELECT id, name, email FROM users WHERE email=$1 AND is_active=true`,
+        `SELECT u.id, u.name, u.email, r.name AS role
+         FROM users u
+         LEFT JOIN roles r ON r.id = u.role_id
+         WHERE u.email=$1 AND u.is_active=true`,
         [id]
       );
       if (uRow.rows.length > 0) {
         const u = uRow.rows[0];
         if (u.email) {
-          await issueAndSend('users', 'id', u.id, 'email', u.email, u.name);
-          return res.json({ sent: true, message: `A reset link has been sent to ${u.email}` });
+          const roleLabel = u.role === 'teacher' ? 'OAK Guide' : u.role === 'principal' ? 'Principal' : u.role === 'admin' ? 'School Admin' : u.role || 'Staff';
+          await issueAndSend('users', 'id', u.id, 'email', u.email, `${u.name}, ${roleLabel}`);
+          return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(u.email)}` });
         }
         return res.json({
           sent: false,
@@ -875,6 +880,13 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
           message: 'No email is associated with this account. Please contact your administrator to reset your password.',
         });
       }
+
+      // Email entered but no account found — neutral message (no enumeration)
+      return res.json({
+        sent: false,
+        not_found: true,
+        message: 'We could not find an account linked to that email address. Please check the email and try again, or contact your administrator.',
+      });
     }
 
     // ── 5. School users by mobile (staff + parents) ───────────────────────────
@@ -890,16 +902,20 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
         schoolId = sc.rows[0]?.id || null;
       }
 
-      const staffFilter = schoolId ? `AND school_id=$2` : '';
+      // Staff / teacher / principal
+      const staffFilter = schoolId ? `AND u.school_id=$2` : '';
       const staffParams: any[] = schoolId ? [mobile, schoolId] : [mobile];
       const uRow = await pool.query(
-        `SELECT id, name, email FROM users WHERE mobile=$1 AND is_active=true ${staffFilter} LIMIT 1`,
+        `SELECT u.id, u.name, u.email, r.name AS role
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+         WHERE u.mobile=$1 AND u.is_active=true ${staffFilter} LIMIT 1`,
         staffParams
       );
       if (uRow.rows.length > 0) {
         const u = uRow.rows[0];
         if (u.email) {
-          await issueAndSend('users', 'id', u.id, 'email', u.email, u.name);
+          const roleLabel = u.role === 'teacher' ? 'OAK Guide' : u.role === 'principal' ? 'Principal' : u.role === 'admin' ? 'School Admin' : 'Staff';
+          await issueAndSend('users', 'id', u.id, 'email', u.email, `${u.name}, ${roleLabel}`);
           return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(u.email)}` });
         }
         return res.json({
@@ -910,16 +926,30 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
         });
       }
 
-      const parentFilter = schoolId ? `AND school_id=$2` : '';
+      // Parent — fetch child name(s) for personalised greeting
+      const parentFilter = schoolId ? `AND pu.school_id=$2` : '';
       const parentParams: any[] = schoolId ? [mobile, schoolId] : [mobile];
       const parRow = await pool.query(
-        `SELECT id, name, email FROM parent_users WHERE mobile=$1 AND is_active=true ${parentFilter} LIMIT 1`,
+        `SELECT pu.id, pu.name, pu.email,
+                COALESCE(
+                  string_agg(s.name, ' & ' ORDER BY s.name),
+                  NULL
+                ) AS child_names
+         FROM parent_users pu
+         LEFT JOIN students s ON s.school_id = pu.school_id
+           AND (s.parent_contact = pu.mobile OR s.mother_contact = pu.mobile)
+         WHERE pu.mobile=$1 AND pu.is_active=true ${parentFilter}
+         GROUP BY pu.id, pu.name, pu.email
+         LIMIT 1`,
         parentParams
       );
       if (parRow.rows.length > 0) {
         const par = parRow.rows[0];
+        const greeting = par.child_names
+          ? `${par.name || 'Parent'}, parent of ${par.child_names}`
+          : `${par.name || 'Parent'}`;
         if (par.email) {
-          await issueAndSend('parent_users', 'id', par.id, 'email', par.email, par.name || 'Parent');
+          await issueAndSend('parent_users', 'id', par.id, 'email', par.email, greeting);
           return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(par.email)}` });
         }
         return res.json({
@@ -929,10 +959,21 @@ router.post('/forgot-password/request', loginThrottle, async (req: Request, res:
           fallback_security_question: true,
         });
       }
+
+      // Mobile entered but no matching account
+      return res.json({
+        sent: false,
+        not_found: true,
+        message: 'We could not find an account linked to that mobile number. Please check the number and try again, or contact your school administrator.',
+      });
     }
 
-    // Not found — always 200 to avoid account enumeration
-    return res.json({ sent: true, message: 'If an account was found, a reset link has been sent.' });
+    // Completely unknown — neutral, no enumeration leak
+    return res.json({
+      sent: false,
+      not_found: true,
+      message: 'We could not find an account linked to that email or mobile. Please check and try again, or contact your administrator.',
+    });
   } catch (err) {
     console.error('[forgot-password/request]', err);
     return res.status(500).json({ error: 'Internal server error' });

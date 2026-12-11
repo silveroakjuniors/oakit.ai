@@ -569,12 +569,22 @@ export default function SalaryPage() {
                         {s.effective_from ? new Date(s.effective_from).toLocaleDateString('en-IN') : '—'}
                       </td>
                       <td className="py-2 px-3 text-center">
-                        <button
-                          onClick={() => openAssignModal(s)}
-                          className="text-xs px-3 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20"
-                        >
-                          {s.gross_salary ? 'Edit / Increment' : 'Assign Salary'}
-                        </button>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            onClick={() => openAssignModal(s)}
+                            className="text-xs px-3 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20"
+                          >
+                            {s.gross_salary ? 'Edit / Increment' : 'Assign Salary'}
+                          </button>
+                          {isPrincipal && (
+                            <button
+                              onClick={() => { setTerminateTarget(s); setTerminateReason(''); setTerminateError(''); }}
+                              className="text-xs px-3 py-1 rounded-lg bg-red-50 text-red-600 hover:bg-red-100"
+                            >
+                              Terminate
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -854,6 +864,48 @@ export default function SalaryPage() {
                   {markPaidLoading ? 'Saving…' : 'Confirm Payment'}
                 </Button>
                 <Button variant="ghost" onClick={() => setMarkPaidId(null)}>Cancel</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Terminate Staff modal ── */}
+      {terminateTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl">
+            <div className="px-5 py-4 border-b border-gray-100">
+              <h2 className="text-base font-bold text-gray-900">Terminate Staff Member</h2>
+              <p className="text-xs text-gray-500 mt-0.5">{terminateTarget.staff_name} · <span className="capitalize">{terminateTarget.role}</span></p>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+                <p className="text-xs text-red-700 font-medium">
+                  This will immediately deactivate the account. The staff member will no longer be able to log in. This action cannot be undone from here — contact the administrator to reactivate.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Reason for Termination <span className="text-red-500">*</span></label>
+                <textarea
+                  rows={3}
+                  value={terminateReason}
+                  onChange={e => { setTerminateReason(e.target.value); setTerminateError(''); }}
+                  placeholder="e.g. Resignation, end of contract, misconduct..."
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-200 resize-none"
+                />
+              </div>
+              {terminateError && <p className="text-xs text-red-500">{terminateError}</p>}
+              <div className="flex gap-2 pt-1">
+                <Button variant="ghost" className="flex-1" onClick={() => { setTerminateTarget(null); setTerminateReason(''); setTerminateError(''); }}>
+                  Cancel
+                </Button>
+                <button
+                  onClick={handleTerminate}
+                  disabled={terminateLoading}
+                  className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {terminateLoading ? 'Terminating…' : 'Confirm Termination'}
+                </button>
               </div>
             </div>
           </div>

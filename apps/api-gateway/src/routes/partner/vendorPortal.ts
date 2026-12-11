@@ -159,6 +159,29 @@ router.patch('/checklist/:itemId', async (req: Request, res: Response) => {
   } catch (err) { console.error('[vendor/checklist PATCH]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── GET /documents/:docId/download — serve the file ──────────────────────────
+router.get('/documents/:docId/download', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const doc = await pool.query(
+      `SELECT d.id, d.file_name, d.mime_type, d.drive_file_id
+       FROM franchise_project_documents d
+       JOIN franchise_projects fp ON fp.id = d.project_id
+       WHERE d.id = $1 AND fp.franchise_vendor_id = $2 AND d.deleted_at IS NULL`,
+      [req.params.docId, vendorId]
+    );
+    if (doc.rows.length === 0) return res.status(404).json({ error: 'Document not found' });
+
+    const UPLOAD_BASE = process.env.UPLOAD_DIR || './uploads';
+    const filePath = path.join(UPLOAD_BASE, doc.rows[0].drive_file_id);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found on server' });
+
+    res.setHeader('Content-Type', doc.rows[0].mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${doc.rows[0].file_name}"`);
+    return res.sendFile(path.resolve(filePath));
+  } catch (err) { console.error('[vendor/documents/download]', err); return res.status(500).json({ error: 'Internal server error' }); }
+});
+
 // ── GET /documents/:projectId ──────────────────────────────────────────────────
 router.get('/documents/:projectId', async (req: Request, res: Response) => {
   try {
@@ -170,13 +193,15 @@ router.get('/documents/:projectId', async (req: Request, res: Response) => {
     );
     if (proj.rows.length === 0) return res.status(404).json({ error: 'Project not found' });
 
+    // Return ALL documents for this project (vendor's own + franchisor-shared)
     const docs = await pool.query(
       `SELECT d.id, d.file_name, d.mime_type, d.file_size_bytes, d.category,
               d.version, d.is_latest, d.notes, d.created_at,
-              fci.title AS checklist_item_title
+              fci.title AS checklist_item_title,
+              CASE WHEN d.uploaded_by_vendor_id = $2 THEN 'vendor' ELSE 'franchisor' END AS uploaded_by
        FROM franchise_project_documents d
        LEFT JOIN franchise_checklist_items fci ON fci.id = d.checklist_item_id
-       WHERE d.project_id = $1 AND d.uploaded_by_vendor_id = $2 AND d.deleted_at IS NULL
+       WHERE d.project_id = $1 AND d.deleted_at IS NULL
        ORDER BY d.created_at DESC`,
       [req.params.projectId, vendorId]
     );
@@ -532,6 +557,106 @@ router.post('/vendor-agreement/:projectId', upload.single('file'), async (req: R
     if ((req as any).file) fs.unlink((req as any).file.path, () => {});
     console.error('[vendor-agreement POST]', err);
     return res.status(500).json({ error: err.message || 'Upload failed' });
+  }
+});
+
+// ── POST /reset-password-preview — generate reset link, return email preview ──
+router.post('/reset-password-preview', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const row = await pool.query(
+      `SELECT id, name, email, company_name, category FROM franchise_vendors WHERE id=$1 AND is_active=true`,
+      [vendorId]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+    const v = row.rows[0];
+    if (!v.email) return res.status(400).json({ error: 'No email address is associated with your account. Please contact your project manager.' });
+
+    const { renderVendorInvite } = await import('../../lib/mailer');
+    const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+    const crypto = await import('crypto');
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const inviteUrl = `${FRONTEND_URL}/vendor/accept-invite?token=${inviteToken}`;
+
+    await pool.query(
+      `UPDATE franchise_vendors SET invite_token=$1, invite_sent_at=now() WHERE id=$2`,
+      [inviteToken, vendorId]
+    );
+
+    const rendered = renderVendorInvite({
+      vendorName: v.name,
+      companyName: v.company_name,
+      inviteUrl,
+      vendorCategory: v.category,
+      isPasswordReset: true,
+    });
+
+    return res.json({ to: v.email, subject: rendered.subject, html: rendered.html });
+  } catch (err) {
+    console.error('[vendor/reset-password-preview]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /reset-password-send — send the staged reset link email ──────────────
+router.post('/reset-password-send', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const row = await pool.query(
+      `SELECT id, name, email, company_name, category, invite_token FROM franchise_vendors WHERE id=$1 AND is_active=true`,
+      [vendorId]
+    );
+    if (row.rows.length === 0) return res.status(404).json({ error: 'Vendor not found' });
+    const v = row.rows[0];
+    if (!v.email) return res.status(400).json({ error: 'No email associated with your account.' });
+    if (!v.invite_token) return res.status(400).json({ error: 'No staged link found. Please generate a preview first.' });
+
+    const { renderVendorInvite, sendMail } = await import('../../lib/mailer');
+    const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+    const inviteUrl = `${FRONTEND_URL}/vendor/accept-invite?token=${v.invite_token}`;
+
+    const rendered = renderVendorInvite({
+      vendorName: v.name,
+      companyName: v.company_name,
+      inviteUrl,
+      vendorCategory: v.category,
+      isPasswordReset: true,
+    });
+
+    await sendMail({ to: v.email, subject: rendered.subject, html: rendered.html });
+    return res.json({ success: true, sent_to: v.email });
+  } catch (err) {
+    console.error('[vendor/reset-password-send]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── GET /brief — serve the Oakit platform brief (vendor-authenticated only) ───
+// The HTML file lives in the frontend's public folder; we read and serve it from
+// the API so only authenticated vendors can access it.
+router.get('/brief', async (req: Request, res: Response) => {
+  try {
+    // Brief lives next to this service's known root; try a few relative paths
+    const candidates = [
+      path.resolve(process.cwd(), 'src/public/oakit-brief.html'),
+      path.resolve(process.cwd(), '../frontend/public/oakit-brief.html'),
+      path.resolve(process.cwd(), '../../frontend/public/oakit-brief.html'),
+      path.resolve(__dirname, '../../../../frontend/public/oakit-brief.html'),
+    ];
+    let html: string | null = null;
+    for (const p of candidates) {
+      if (fs.existsSync(p)) { html = fs.readFileSync(p, 'utf8'); break; }
+    }
+    if (!html) {
+      // Fall back: redirect to the public URL — still requires the vendor to be logged in to reach this route
+      return res.redirect('https://oakit.silveroakjuniors.in/oakit-brief.html');
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(html);
+  } catch (err) {
+    console.error('[vendor/brief]', err);
+    return res.status(500).json({ error: 'Brief unavailable' });
   }
 });
 
