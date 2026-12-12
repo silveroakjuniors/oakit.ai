@@ -18,6 +18,7 @@ export { EmptyState } from '@/UIComponents';
 export { StatCard } from '@/UIComponents';
 
 // Still local — not yet in UIComponents
+export { default as PasswordInput } from './PasswordInput';
 export { default as AcademicYearSelect } from './AcademicYearSelect';
 export { default as SkeletonLoader } from './SkeletonLoader';
 export { default as ProgressRing } from './ProgressRing';

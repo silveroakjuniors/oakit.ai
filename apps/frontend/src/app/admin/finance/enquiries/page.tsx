@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 import { Card, Button } from '@/components/ui';
+import { API_BASE } from '@/lib/api';
+import { Mail, Eye, Send, CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
 
 type EnquiryStatus = 'open' | 'converted' | 'closed';
 
@@ -12,11 +14,13 @@ interface Enquiry {
   student_name: string;
   parent_name: string;
   contact_number: string;
+  email?: string;
   class_of_interest: string;
   child_age?: string;
   enquiry_date: string;
   status: EnquiryStatus;
   notes?: string;
+  email_sent_at?: string;
 }
 
 interface ClassOption {
@@ -88,8 +92,12 @@ export default function EnquiriesPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({
     student_name: '', parent_name: '', contact_number: '',
-    class_of_interest: '', notes: '',
+    email: '', class_of_interest: '', child_age: '', notes: '',
   });
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [showPreview, setShowPreview] = useState(false);
+  const [previewData, setPreviewData] = useState<{ html: string; to: string; subject: string } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
   const [createError, setCreateError] = useState('');
 
@@ -163,14 +171,56 @@ export default function EnquiriesPage() {
 
   async function handleCreate() {
     setCreateError('');
-    if (!form.student_name.trim() || !form.parent_name.trim() || !form.contact_number.trim()) {
-      setCreateError('Student name, parent name, and contact number are required.');
-      return;
-    }
-    setCreateLoading(true);
+    // Validate
+    const errs: Record<string, string> = {};
+    if (!form.student_name.trim()) errs.student_name = 'Child\'s name is required';
+    if (!form.parent_name.trim())  errs.parent_name  = 'Parent name is required';
+    if (!form.email.trim())        errs.email        = 'Email is required';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errs.email = 'Enter a valid email address';
+    if (!form.contact_number.trim()) errs.contact_number = 'Contact number is required';
+    else if (form.contact_number.replace(/\D/g, '').length !== 10)   errs.contact_number = 'Must be exactly 10 digits';
+    setFormErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    // Load email preview
+    setPreviewLoading(true);
     try {
-      await apiPost('/api/v1/financial/enquiries', form, token);
-      setForm({ student_name: '', parent_name: '', contact_number: '', class_of_interest: '', notes: '' });
+      const params = new URLSearchParams({
+        parentName: form.parent_name, studentName: form.student_name,
+        classOfInterest: form.class_of_interest, childAge: form.child_age || '',
+        contactNumber: form.contact_number.replace(/\D/g, ''), email: form.email, notes: form.notes,
+      });
+      const r = await fetch(`${API_BASE}/api/v1/financial/enquiries/email-preview?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Preview failed');
+      setPreviewData(d);
+      setShowPreview(true);
+    } catch (err: unknown) {
+      setCreateError(err instanceof Error ? err.message : 'Failed to load preview');
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function confirmCreate(sendEmail: boolean) {
+    setShowPreview(false);
+    setCreateLoading(true);
+    setCreateError('');
+    try {
+      await apiPost('/api/v1/financial/enquiries', {
+        student_name:      form.student_name.trim(),
+        parent_name:       form.parent_name.trim(),
+        contact_number:    form.contact_number.replace(/\D/g, ''),
+        email:             form.email.trim().toLowerCase(),
+        class_of_interest: form.class_of_interest.trim(),
+        child_age:         form.child_age.trim(),
+        notes:             form.notes.trim(),
+        send_email:        sendEmail,
+      }, token);
+      setForm({ student_name: '', parent_name: '', contact_number: '', email: '', class_of_interest: '', child_age: '', notes: '' });
+      setFormErrors({});
       setShowCreate(false);
       await loadEnquiries();
     } catch (err: unknown) {
@@ -356,40 +406,106 @@ export default function EnquiriesPage() {
         <Card className="mb-6">
           <h2 className="text-sm font-semibold text-gray-700 mb-4">New Enquiry</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[
-              { key: 'student_name', label: 'Student Name', placeholder: 'Full name' },
-              { key: 'parent_name', label: 'Parent Name', placeholder: 'Parent / guardian name' },
-              { key: 'contact_number', label: 'Contact Number', placeholder: '10-digit mobile' },
-              { key: 'class_of_interest', label: 'Class of Interest', placeholder: 'e.g. LKG, Grade 1' },
-            ].map(f => (
-              <div key={f.key}>
-                <label className="block text-xs font-medium text-gray-600 mb-1">{f.label}</label>
-                <input
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  placeholder={f.placeholder}
-                  value={form[f.key as keyof typeof form]}
-                  onChange={e => setForm(prev => ({ ...prev, [f.key]: e.target.value }))}
-                />
-              </div>
-            ))}
+            {/* Child name */}
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Child's Name <span className="text-red-500">*</span></label>
+              <input className={`w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${formErrors.student_name ? 'border-red-400 bg-red-50/40' : 'border-gray-300'}`}
+                placeholder="Full name" value={form.student_name}
+                onChange={e => { setForm(p => ({ ...p, student_name: e.target.value })); setFormErrors(fe => ({ ...fe, student_name: '' })); }} />
+              {formErrors.student_name && <p className="text-xs text-red-500 mt-1">{formErrors.student_name}</p>}
+            </div>
+            {/* Child age */}
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Child's Age</label>
+              <input className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                placeholder="e.g. 3 years" value={form.child_age}
+                onChange={e => setForm(p => ({ ...p, child_age: e.target.value }))} />
+            </div>
+            {/* Class of interest */}
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Class of Interest</label>
+              <input className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                placeholder="e.g. LKG, Grade 1" value={form.class_of_interest}
+                onChange={e => setForm(p => ({ ...p, class_of_interest: e.target.value }))} />
+            </div>
+            {/* Parent name */}
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Parent Name <span className="text-red-500">*</span></label>
+              <input className={`w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${formErrors.parent_name ? 'border-red-400 bg-red-50/40' : 'border-gray-300'}`}
+                placeholder="Parent / guardian name" value={form.parent_name}
+                onChange={e => { setForm(p => ({ ...p, parent_name: e.target.value })); setFormErrors(fe => ({ ...fe, parent_name: '' })); }} />
+              {formErrors.parent_name && <p className="text-xs text-red-500 mt-1">{formErrors.parent_name}</p>}
+            </div>
+            {/* Contact number */}
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Contact Number <span className="text-red-500">*</span></label>
+              <input className={`w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${formErrors.contact_number ? 'border-red-400 bg-red-50/40' : 'border-gray-300'}`}
+                placeholder="10-digit mobile" inputMode="numeric" value={form.contact_number}
+                onChange={e => { setForm(p => ({ ...p, contact_number: e.target.value.replace(/\D/g, '').slice(0, 10) })); setFormErrors(fe => ({ ...fe, contact_number: '' })); }} />
+              {formErrors.contact_number && <p className="text-xs text-red-500 mt-1">{formErrors.contact_number}</p>}
+            </div>
+            {/* Email */}
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Email <span className="text-red-500">*</span></label>
+              <input type="email" className={`w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${formErrors.email ? 'border-red-400 bg-red-50/40' : 'border-gray-300'}`}
+                placeholder="parent@email.com" value={form.email}
+                onChange={e => { setForm(p => ({ ...p, email: e.target.value })); setFormErrors(fe => ({ ...fe, email: '' })); }} />
+              {formErrors.email && <p className="text-xs text-red-500 mt-1">{formErrors.email}</p>}
+            </div>
+            {/* Notes */}
             <div className="md:col-span-2">
               <label className="block text-xs font-medium text-gray-600 mb-1">Notes</label>
-              <textarea
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                placeholder="Additional notes…"
-                rows={2}
-                value={form.notes}
-                onChange={e => setForm(prev => ({ ...prev, notes: e.target.value }))}
-              />
+              <textarea className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                placeholder="Additional notes…" rows={2} value={form.notes}
+                onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} />
             </div>
           </div>
+          {/* Email info */}
+          <div className="flex items-start gap-2 mt-3 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2.5">
+            <Mail size={14} className="text-blue-500 mt-0.5 shrink-0" />
+            <p className="text-xs text-blue-700">After saving you will see a preview of the confirmation email and can choose whether to send it.</p>
+          </div>
           {createError && <p className="text-xs text-red-500 mt-3">{createError}</p>}
-          <div className="mt-4">
-            <Button onClick={handleCreate} disabled={createLoading}>
-              {createLoading ? 'Creating…' : 'Create Enquiry'}
+          <div className="mt-4 flex gap-2">
+            <Button onClick={handleCreate} disabled={createLoading || previewLoading}>
+              {previewLoading ? <><Loader2 size={14} className="animate-spin mr-1 inline" />Loading preview…</> : createLoading ? 'Saving…' : 'Preview Email & Save'}
             </Button>
+            <Button variant="secondary" onClick={() => { setShowCreate(false); setFormErrors({}); setCreateError(''); }}>Cancel</Button>
           </div>
         </Card>
+      )}
+
+      {/* Email preview modal */}
+      {showPreview && previewData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
+              <div className="flex items-center gap-2">
+                <Mail size={16} className="text-primary" />
+                <div>
+                  <p className="text-sm font-bold text-gray-900">Email Preview</p>
+                  <p className="text-xs text-gray-400">Review before sending</p>
+                </div>
+              </div>
+              <button onClick={() => setShowPreview(false)} className="text-gray-400 hover:text-gray-600"><X size={16} /></button>
+            </div>
+            <div className="px-5 py-3 border-b border-gray-100 bg-gray-50 shrink-0 space-y-1">
+              <div className="flex items-center gap-2 text-sm"><span className="text-xs font-semibold text-gray-500 w-14">To</span><span className="text-gray-900 font-medium">{previewData.to}</span></div>
+              <div className="flex items-center gap-2 text-sm"><span className="text-xs font-semibold text-gray-500 w-14">Subject</span><span className="text-gray-700">{previewData.subject}</span></div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4">
+              <iframe srcDoc={previewData.html} className="w-full border-0 rounded-xl" style={{ minHeight: '460px' }} sandbox="allow-same-origin" title="Email preview" />
+            </div>
+            <div className="flex gap-3 px-5 py-4 border-t border-gray-100 shrink-0">
+              <button onClick={() => confirmCreate(false)} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50">
+                Save without email
+              </button>
+              <button onClick={() => confirmCreate(true)} className="flex-1 py-2.5 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2" style={{ background: 'linear-gradient(135deg,#1B4332,#2d6a4f)' }}>
+                <Send size={14} /> Send &amp; Save
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Search + Status filter */}
@@ -452,6 +568,7 @@ export default function EnquiriesPage() {
                     <td className="py-2 px-3">
                       <p className="text-gray-700">{enq.parent_name}</p>
                       <p className="text-xs text-gray-400">{enq.contact_number}</p>
+                      {enq.email && <p className="text-xs text-gray-400">{enq.email}</p>}
                     </td>
                     <td className="py-2 px-3 text-gray-600 text-xs">{enq.class_of_interest || '—'}</td>
                     <td className="py-2 px-3 text-center text-gray-500 text-xs">
@@ -463,6 +580,11 @@ export default function EnquiriesPage() {
                         enq.status === 'closed' ? 'bg-gray-100 text-gray-500' :
                         'bg-blue-100 text-blue-700'
                       }`}>{enq.status}</span>
+                      {enq.email_sent_at && (
+                        <span className="ml-1 text-xs px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+                          <Mail size={9} className="inline mr-0.5" />sent
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 px-3 text-center">
                       <div className="flex gap-1.5 justify-center">

@@ -5,13 +5,16 @@ import Underline from '@tiptap/extension-underline';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { Color } from '@tiptap/extension-color';
 import TextAlign from '@tiptap/extension-text-align';
-import { useEffect } from 'react';
+import Image from '@tiptap/extension-image';
+import { useEffect, useRef } from 'react';
 
 interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
   minHeight?: string;
+  /** Allow image insertion (default true) */
+  enableImages?: boolean;
 }
 
 const COLORS = [
@@ -19,7 +22,9 @@ const COLORS = [
   '#059669', '#2563EB', '#7C3AED', '#DB2777',
 ];
 
-export default function RichTextEditor({ value, onChange, placeholder, minHeight = '180px' }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, placeholder, minHeight = '180px', enableImages = true }: RichTextEditorProps) {
+  const imgInputRef = useRef<HTMLInputElement>(null);
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -28,6 +33,7 @@ export default function RichTextEditor({ value, onChange, placeholder, minHeight
       TextStyle,
       Color,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      Image.configure({ inline: false, allowBase64: true }),
     ],
     content: value || '',
     onUpdate: ({ editor }) => {
@@ -52,6 +58,27 @@ export default function RichTextEditor({ value, onChange, placeholder, minHeight
   }, [value]);
 
   if (!editor) return null;
+
+  // Insert an image from a local file as base64 (works in email HTML)
+  function onPickImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking the same file
+    if (!file) return;
+    if (file.size > 1.5 * 1024 * 1024) {
+      alert('Image too large — please use an image under 1.5 MB (resize or compress it first).');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      alert('Please pick an image file (JPG, PNG, GIF).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!editor) return;
+      editor.chain().focus().setImage({ src: reader.result as string }).run();
+    };
+    reader.readAsDataURL(file);
+  }
 
   const btn = (active: boolean, onClick: () => void, title: string, children: React.ReactNode) => (
     <button
@@ -134,6 +161,22 @@ export default function RichTextEditor({ value, onChange, placeholder, minHeight
         </div>
 
         <div className="w-px h-4 bg-neutral-200 mx-1" />
+
+        {/* Insert image (base64 — embeds into email HTML) */}
+        {enableImages && (
+          <>
+            {btn(false, () => imgInputRef.current?.click(), 'Insert Image',
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+            )}
+            <input
+              ref={imgInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={onPickImage}
+            />
+          </>
+        )}
 
         {/* Clear formatting */}
         {btn(false, () => editor.chain().focus().clearNodes().unsetAllMarks().run(), 'Clear Formatting',

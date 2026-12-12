@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oakit.ai — Platform Brief</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --green: #1B4332;
+    --green-light: #2d6a4f;
+    --amber: #E8960C;
+    --amber-light: #FEF9C3;
+    --text: #111827;
+    --muted: #6B7280;
+    --border: #E5E7EB;
+    --bg: #F9FAFB;
+    --white: #ffffff;
+  }
+
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+
+  .page { max-width: 860px; margin: 0 auto; padding: 48px 24px 80px; }
+
+  /* ─── COVER ─────────────────────────────────────────────── */
+  .cover {
+    background: var(--green);
+    border-radius: 24px;
+    padding: 60px 52px;
+    margin-bottom: 64px;
+    position: relative;
+    overflow: hidden;
+  }
+  .cover::before {
+    content: '';
+    position: absolute; right: -80px; top: -80px;
+    width: 360px; height: 360px;
+    background: rgba(232,150,12,0.10);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .cover::after {
+    content: '';
+    position: absolute; left: -40px; bottom: -60px;
+    width: 200px; height: 200px;
+    background: rgba(255,255,255,0.03);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .cover-eyebrow {
+    font-size: 11px; font-weight: 700; letter-spacing: 2.5px;
+    text-transform: uppercase; color: rgba(255,255,255,0.4);
+    margin-bottom: 20px;
+  }
+  .cover h1 {
+    font-size: 52px; font-weight: 900; color: #fff;
+    letter-spacing: -2px; line-height: 1.0;
+    margin-bottom: 10px;
+  }
+  .cover h1 span { color: var(--amber); }
+  .cover-tagline {
+    font-size: 17px; color: rgba(255,255,255,0.6);
+    max-width: 480px; margin-bottom: 40px; font-weight: 400;
+  }
+  .cover-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip {
+    background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 999px;
+    padding: 6px 16px;
+    font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.75);
+  }
+  .chip.amber { background: rgba(232,150,12,0.20); border-color: rgba(232,150,12,0.4); color: #E8960C; }
+
+  /* ─── SECTION ────────────────────────────────────────────── */
+  .section { margin-bottom: 60px; }
+  .eyebrow {
+    font-size: 10px; font-weight: 700; letter-spacing: 2.5px;
+    text-transform: uppercase; color: var(--amber);
+    margin-bottom: 10px; display: block;
+  }
+  .section h2 {
+    font-size: 28px; font-weight: 800; color: var(--text);
+    letter-spacing: -0.6px; line-height: 1.2; margin-bottom: 20px;
+  }
+  .section h2 em { font-style: normal; color: var(--green); }
+  .section > p { color: #374151; margin-bottom: 14px; max-width: 680px; }
+
+  /* ─── HERO STATEMENT ─────────────────────────────────────── */
+  .hero-statement {
+    background: var(--green);
+    border-radius: 20px;
+    padding: 44px 48px;
+    margin-bottom: 32px;
+    text-align: center;
+  }
+  .hero-statement .hs-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 2.5px;
+    text-transform: uppercase; color: rgba(255,255,255,0.4);
+    margin-bottom: 16px;
+  }
+  .hero-statement h2 {
+    font-size: 30px; font-weight: 900; color: #fff;
+    letter-spacing: -0.8px; line-height: 1.25;
+    margin-bottom: 0;
+  }
+  .hero-statement h2 span { color: var(--amber); }
+
+  /* ─── NOT AN ERP BANNER ──────────────────────────────────── */
+  .not-erp-banner {
+    background: #FFF7ED;
+    border: 2px solid var(--amber);
+    border-radius: 16px;
+    padding: 28px 36px;
+    margin: 28px 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+  }
+  .not-erp-icon {
+    font-size: 36px; flex-shrink: 0; line-height: 1;
+  }
+  .not-erp-banner h3 {
+    font-size: 18px; font-weight: 900; color: #92400E;
+    margin-bottom: 8px; letter-spacing: -0.3px;
+  }
+  .not-erp-banner p { color: #78350F; font-size: 13px; margin: 0; }
+
+  /* ─── COMPARE ────────────────────────────────────────────── */
+  .compare {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 16px; margin: 24px 0;
+  }
+  .cbox {
+    border-radius: 16px; padding: 28px;
+  }
+  .cbox.red  { background: #FEF2F2; border: 1px solid #FECACA; }
+  .cbox.grn  { background: #F0FDF4; border: 1px solid #BBF7D0; }
+  .cbox h3 {
+    font-size: 13px; font-weight: 800; letter-spacing: 0.3px;
+    text-transform: uppercase; margin-bottom: 16px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .cbox.red h3 { color: #991B1B; }
+  .cbox.grn h3 { color: #065F46; }
+  .cbox ul { list-style: none; padding: 0; }
+  .cbox ul li {
+    font-size: 13px; color: #374151; padding: 6px 0;
+    border-bottom: 1px solid rgba(0,0,0,0.05);
+    padding-left: 20px; position: relative;
+  }
+  .cbox ul li:last-child { border-bottom: none; }
+  .cbox.red ul li::before { content: '✕'; position: absolute; left: 0; color: #EF4444; font-size: 11px; top: 7px; }
+  .cbox.grn ul li::before { content: '✓'; position: absolute; left: 0; color: #16A34A; font-size: 11px; top: 7px; }
+
+  /* ─── MULTI-TENANT ───────────────────────────────────────── */
+  .mt-diagram {
+    background: var(--white); border: 1px solid var(--border);
+    border-radius: 20px; padding: 40px 32px;
+    margin: 24px 0; text-align: center;
+  }
+  .mt-layer { margin-bottom: 8px; }
+  .mt-node {
+    display: inline-block;
+    border-radius: 10px;
+    padding: 10px 24px;
+    font-size: 13px; font-weight: 700;
+  }
+  .mt-node.platform { background: var(--green); color: #fff; font-size: 15px; padding: 14px 36px; border-radius: 14px; }
+  .mt-node.brand    { background: var(--amber); color: #fff; }
+  .mt-node.school   { background: #DBEAFE; color: #1E40AF; border: 1px solid #BFDBFE; }
+  .mt-row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 4px 0; }
+  .mt-arrow { font-size: 20px; color: #D1D5DB; display: block; margin: 4px 0; }
+  .mt-caption { font-size: 11px; color: var(--muted); margin: 4px 0 12px; }
+
+  /* ─── ACTOR GRID ─────────────────────────────────────────── */
+  .actors-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 16px; margin: 28px 0;
+  }
+  .acard {
+    background: var(--white); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px;
+    break-inside: avoid;
+  }
+  .acard-head {
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .aicon {
+    width: 42px; height: 42px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+  .acard h3 { font-size: 14px; font-weight: 700; color: var(--text); }
+  .acard .scope {
+    font-size: 11px; color: var(--muted); font-weight: 500;
+    margin-top: 2px;
+  }
+  .acard ul { list-style: none; padding: 0; }
+  .acard ul li {
+    font-size: 12px; color: #374151; padding: 5px 0 5px 16px;
+    border-bottom: 1px solid #F9FAFB; position: relative;
+  }
+  .acard ul li:last-child { border-bottom: none; }
+  .acard ul li::before {
+    content: '→'; position: absolute; left: 0;
+    color: var(--green); font-size: 11px; top: 6px; font-weight: 700;
+  }
+
+  /* ─── VENDOR / FRANCHISE NOTE ────────────────────────────── */
+  .notice {
+    background: #EFF6FF; border: 1px solid #BFDBFE;
+    border-left: 4px solid #2563EB;
+    border-radius: 0 12px 12px 0;
+    padding: 16px 20px; margin: 16px 0;
+  }
+  .notice p { font-size: 13px; color: #1E40AF; margin: 0; }
+  .notice strong { color: #1D4ED8; }
+
+  /* ─── FLOW ───────────────────────────────────────────────── */
+  .flow-wrap {
+    background: var(--white); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px 24px;
+    margin: 16px 0;
+  }
+  .flow-title {
+    font-size: 11px; font-weight: 700; letter-spacing: 1.5px;
+    text-transform: uppercase; color: var(--muted);
+    margin-bottom: 20px; text-align: center;
+  }
+  .flow {
+    display: flex; align-items: center;
+    justify-content: center; flex-wrap: wrap;
+    gap: 4px;
+  }
+  .fn {
+    background: #F0FDF4; border: 1px solid #BBF7D0;
+    color: var(--green); border-radius: 10px;
+    padding: 10px 16px; font-size: 12px; font-weight: 600;
+    text-align: center; min-width: 100px; line-height: 1.4;
+  }
+  .fn.dark { background: var(--green); color: #fff; border-color: var(--green); }
+  .fn.amb  { background: var(--amber); color: #fff; border-color: var(--amber); }
+  .farrow { font-size: 16px; color: #9CA3AF; padding: 0 4px; }
+
+  /* ─── CALLOUT ────────────────────────────────────────────── */
+  .callout {
+    background: #F0FDF4; border-left: 4px solid var(--green);
+    border-radius: 0 12px 12px 0;
+    padding: 18px 24px; margin: 20px 0;
+  }
+  .callout p { font-size: 13px; color: #1B4332; margin: 0; }
+
+  /* ─── SEGMENT TAGS ───────────────────────────────────────── */
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+  .tag {
+    background: #F0FDF4; border: 1px solid #BBF7D0;
+    color: #065F46; border-radius: 999px;
+    padding: 5px 14px; font-size: 12px; font-weight: 600;
+  }
+  .tag.amb { background: #FEF9C3; border-color: #FDE68A; color: #92400E; }
+
+  /* ─── FOOTER ─────────────────────────────────────────────── */
+  .doc-footer {
+    border-top: 1px solid var(--border);
+    padding-top: 28px; margin-top: 60px;
+    text-align: center; font-size: 12px; color: var(--muted);
+  }
+
+  /* ─── PRINT ──────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; font-size: 13px; }
+    .page { padding: 20px; }
+    .cover { border-radius: 12px; padding: 40px; margin-bottom: 40px; }
+    .section { margin-bottom: 40px; }
+    .acard, .cbox, .flow-wrap { break-inside: avoid; }
+  }
+
+  .icon-green  { background: #DCFCE7; }
+  .icon-amber  { background: #FEF9C3; }
+  .icon-blue   { background: #DBEAFE; }
+  .icon-purple { background: #EDE9FE; }
+  .icon-teal   { background: #CCFBF1; }
+  .icon-orange { background: #FFEDD5; }
+  .icon-pink   { background: #FCE7F3; }
+  .icon-indigo { background: #E0E7FF; }
+  .icon-gray   { background: #F3F4F6; }
+  .icon-red    { background: #FEE2E2; }
+</style>
+</head>
+<body>
+<div class="page">
+
+
+  <!-- ══ COVER ══════════════════════════════════════════════════════ -->
+  <div class="cover">
+    <div class="cover-eyebrow">Shared in confidence &amp; with respect for your expertise</div>
+    <h1>Oakit<span>.ai</span></h1>
+    <p class="cover-tagline">
+      A school operating system for preschools, K–12, colleges and universities —
+      built for franchise networks and standalone schools alike.
+    </p>
+    <div class="cover-chips">
+      <span class="chip amber">Not an ERP</span>
+      <span class="chip">Multi-Tenant SaaS</span>
+      <span class="chip">AI-Native</span>
+      <span class="chip">Franchise-Ready</span>
+      <span class="chip">11 User Roles</span>
+    </div>
+  </div>
+
+
+  <!-- ══ SECTION 1 — ADAPT OR FALL BEHIND ═══════════════════════════ -->
+  <div class="section">
+
+    <div class="hero-statement">
+      <div class="hs-label">The Reality</div>
+      <h2>
+        The world moves fast.<br>
+        <span>Those who fail to adopt get left behind.</span><br>
+        Adoption is not a choice — it is survival.
+      </h2>
+    </div>
+
+    <p>
+      Education is the last industry to digitise — and it is digitising now, rapidly.
+      Schools that run on spreadsheets, WhatsApp groups and manual registers are not
+      just inefficient. They are invisible to parents, opaque to their own leadership,
+      and impossible to scale.
+    </p>
+    <p>
+      Oakit exists to close that gap — not by adding software on top of old processes,
+      but by replacing those processes entirely with something built for how schools
+      actually work today.
+    </p>
+  </div>
+
+
+  <!-- ══ SECTION 2 — NOT AN ERP ══════════════════════════════════════ -->
+  <div class="section">
+    <span class="eyebrow">Section 02</span>
+    <h2>Oakit is <em>Not</em> an ERP.<br>Do Not Approach It as One.</h2>
+
+    <div class="not-erp-banner">
+      <div class="not-erp-icon">⚠️</div>
+      <div>
+        <h3>This is the single most important distinction in this document.</h3>
+        <p>
+          An ERP records what happened. Oakit runs what is happening.
+          If you approach Oakit with an ERP mindset — looking for modules,
+          approval workflows and data-entry screens — you will misunderstand
+          the product entirely and give the wrong advice.
+        </p>
+      </div>
+    </div>
+
+    <div class="compare">
+      <div class="cbox red">
+        <h3>⛔ School ERP / SMS</h3>
+        <ul>
+          <li>Records transactions after they happen</li>
+          <li>Built around forms and approval chains</li>
+          <li>AI is a reporting add-on, not core</li>
+          <li>One deployment, one school, rigid structure</li>
+          <li>Takes months to configure and roll out</li>
+          <li>Teachers use it to submit data to management</li>
+          <li>Parents use it to pay fees and check marks</li>
+        </ul>
+      </div>
+      <div class="cbox grn">
+        <h3>✅ Oakit — School OS</h3>
+        <ul>
+          <li>Runs the school's daily operations in real time</li>
+          <li>AI (Oakie) is core infrastructure, not a feature</li>
+          <li>Multi-tenant from day one — one platform, many schools</li>
+          <li>Franchise-aware across every workflow</li>
+          <li>Configured in minutes, not months</li>
+          <li>Teachers plan, teach and communicate through it</li>
+          <li>Parents see their child's day unfold live</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout">
+      <p>
+        <strong>The clearest analogy:</strong> An ERP is a filing cabinet that also sends invoices.
+        Oakit is the nervous system of the school — connecting every person, every classroom, every day.
+      </p>
+    </div>
+  </div>
+
+
+  <!-- ══ SECTION 3 — ORIGIN ══════════════════════════════════════════ -->
+  <div class="section">
+    <span class="eyebrow">Section 03</span>
+    <h2>Origin and <em>Independence</em></h2>
+
+    <p>
+      Oakit was built by the Silver Oak Juniors team to solve problems they faced
+      running their own preschool. Silver Oak Juniors was the <strong>first school on the platform</strong>.
+      However, Oakit is a fully <strong>independent product</strong>.
+    </p>
+
+    <div class="notice">
+      <p>
+        <strong>Oakit is a standalone SaaS platform.</strong> Any preschool, K–12 school, college or
+        university can adopt it independently. Silver Oak Juniors is the founding customer — not the owner
+        of the software. The platform is built to serve many brands, not one.
+      </p>
+    </div>
+
+    <div class="tags">
+      <span class="tag">Preschools &amp; Playschools</span>
+      <span class="tag">Montessori Schools</span>
+      <span class="tag">Primary &amp; Middle Schools</span>
+      <span class="tag">K–12 Schools</span>
+      <span class="tag">International Schools</span>
+      <span class="tag amb">Franchise Networks</span>
+      <span class="tag amb">Multi-branch Chains</span>
+      <span class="tag">Junior Colleges</span>
+      <span class="tag">Degree Colleges</span>
+      <span class="tag">Universities</span>
+    </div>
+  </div>
+
+
+  <!-- ══ SECTION 4 — MULTI-TENANT ════════════════════════════════════ -->
+  <div class="section">
+    <span class="eyebrow">Section 04</span>
+    <h2>How the Platform is Structured</h2>
+
+    <p>
+      Oakit operates across three levels simultaneously. Data is fully isolated between
+      schools — no branch can ever see another branch's students, teachers or finances.
+    </p>
+
+    <div class="mt-diagram">
+      <div class="mt-layer">
+        <span class="mt-node platform">Oakit Platform</span>
+      </div>
+      <div class="mt-caption">hosts multiple franchise brands</div>
+      <span class="mt-arrow">↓</span>
+      <div class="mt-row">
+        <span class="mt-node brand">Silver Oak Juniors</span>
+        <span class="mt-node brand">Franchise Brand B</span>
+        <span class="mt-node brand">Independent School</span>
+      </div>
+      <div class="mt-caption">each brand manages its own schools</div>
+      <span class="mt-arrow">↓</span>
+      <div class="mt-row">
+        <span class="mt-node school">School — Seegehalli</span>
+        <span class="mt-node school">School — Whitefield</span>
+        <span class="mt-node school">School — Pune</span>
+        <span class="mt-node school">School — Mumbai</span>
+      </div>
+      <div class="mt-caption" style="margin-top:8px;">each school operates independently — fully isolated data</div>
+    </div>
+  </div>
+
+
+  <!-- ══ SECTION 5 — ACTORS ═══════════════════════════════════════════ -->
+  <div class="section">
+    <span class="eyebrow">Section 05</span>
+    <h2>The Actors — <em>Who Does What</em></h2>
+
+    <p>
+      Oakit has 11 distinct roles. Each has a dedicated portal.
+      Permissions are enforced at the API level — not just the user interface.
+    </p>
+
+    <div class="notice">
+      <p>
+        <strong>Important — Vendors and Franchise Prospects:</strong>
+        Vendors are onboarded exclusively by <strong>Franchise Admins (Franchisors)</strong> — not by individual
+        school admins, not by franchisees. Each franchisor manages their own vendor network.
+        Similarly, new franchise prospects and partners are managed entirely at the franchisor level.
+        A franchisee (school owner) has no access to vendor management or partner onboarding.
+      </p>
+    </div>
+
+    <div class="actors-grid">
+
+      <!-- Super Admin -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-purple">🛡️</div>
+          <div>
+            <h3>Super Admin</h3>
+            <div class="scope">Platform level · Oakit team only</div>
+          </div>
+        </div>
+        <ul>
+          <li>Creates and manages all franchise brands</li>
+          <li>Creates franchise admin accounts</li>
+          <li>Enables the financial module per school</li>
+          <li>Sets AI credit limits per school</li>
+          <li>Cannot see any school's student or parent data</li>
+        </ul>
+      </div>
+
+      <!-- Franchise Admin -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-orange">🏢</div>
+          <div>
+            <h3>Franchise Admin (Franchisor)</h3>
+            <div class="scope">Brand level · One per franchise brand</div>
+          </div>
+        </div>
+        <ul>
+          <li>Manages all schools within their brand</li>
+          <li>Onboards and manages vendors for their projects</li>
+          <li>Manages franchise prospects through the sales funnel</li>
+          <li>Converts EOI-signed prospects to franchise partners</li>
+          <li>Manages project timelines and deliverables</li>
+          <li>Views franchise-level analytics across all schools</li>
+          <li>Blocked from school-level student and parent data (privacy)</li>
+        </ul>
+      </div>
+
+      <!-- School Admin -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-blue">🏫</div>
+          <div>
+            <h3>School Admin</h3>
+            <div class="scope">School level · Full operational control</div>
+          </div>
+        </div>
+        <ul>
+          <li>Manages students, classes, sections and teachers</li>
+          <li>Handles admissions enquiries and conversions</li>
+          <li>Fee collection, fee structures, concessions</li>
+          <li>HR — offer letters, leave management</li>
+          <li>Emails, circulars, WhatsApp and social media</li>
+          <li>Curriculum management and textbook planners</li>
+          <li>Smart alerts and AI usage monitoring</li>
+        </ul>
+      </div>
+
+      <!-- Principal -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-green">👩‍💼</div>
+          <div>
+            <h3>Principal</h3>
+            <div class="scope">School level · Academic + HR oversight</div>
+          </div>
+        </div>
+        <ul>
+          <li>Full financial access including salary management</li>
+          <li>Terminates staff and manages employment records</li>
+          <li>Reviews teacher performance and coverage</li>
+          <li>Accesses holistic reports across all sections</li>
+          <li>Live school health dashboard</li>
+        </ul>
+      </div>
+
+      <!-- Teacher -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-teal">👩‍🏫</div>
+          <div>
+            <h3>Teacher (OAK Guide)</h3>
+            <div class="scope">Section level · Daily operator</div>
+          </div>
+        </div>
+        <ul>
+          <li>Marks daily attendance (face-scan or manual)</li>
+          <li>Plans lessons using Oakie AI</li>
+          <li>Posts photos, notes and activities to parent feed</li>
+          <li>Sets and tracks homework</li>
+          <li>Records milestones, observations and reports</li>
+          <li>Views own HR records and payslips</li>
+        </ul>
+      </div>
+
+      <!-- Parent -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-pink">👨‍👩‍👧</div>
+          <div>
+            <h3>Parent</h3>
+            <div class="scope">Child level · Engaged observer</div>
+          </div>
+        </div>
+        <ul>
+          <li>Views child's daily feed live (photos, notes)</li>
+          <li>Sees attendance, homework, milestones</li>
+          <li>Pays fees and views statements</li>
+          <li>Messages teachers directly</li>
+          <li>Receives automated email and WhatsApp updates</li>
+        </ul>
+      </div>
+
+      <!-- Student -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-indigo">🎓</div>
+          <div>
+            <h3>Student</h3>
+            <div class="scope">Personal level · Self-service portal</div>
+          </div>
+        </div>
+        <ul>
+          <li>Views own feed and class updates</li>
+          <li>Takes quizzes assigned by teachers</li>
+          <li>Views homework and timetable</li>
+          <li>Downloads resources shared by teachers</li>
+        </ul>
+      </div>
+
+      <!-- Prospect -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-amber">🌱</div>
+          <div>
+            <h3>Franchise Prospect</h3>
+            <div class="scope">Pre-partner · Managed by Franchisor only</div>
+          </div>
+        </div>
+        <ul>
+          <li>Accesses franchise portal after QR scan or invite</li>
+          <li>Views ROI calculator with live financial projections</li>
+          <li>Sees investment overview and 7-step journey</li>
+          <li>Expresses formal interest (EOI) online</li>
+          <li>Converts to Partner once EOI fee is paid</li>
+        </ul>
+      </div>
+
+      <!-- Partner -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-orange">🤝</div>
+          <div>
+            <h3>Franchise Partner (Franchisee)</h3>
+            <div class="scope">Partner level · Post-EOI investor</div>
+          </div>
+        </div>
+        <ul>
+          <li>Tracks their school setup project milestones</li>
+          <li>Views and updates assigned checklist tasks</li>
+          <li>Uploads signed agreements and deliverables</li>
+          <li>Logs meeting notes and action items</li>
+          <li>Receives notifications on project activity</li>
+        </ul>
+      </div>
+
+      <!-- Vendor -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-gray">🔧</div>
+          <div>
+            <h3>Vendor</h3>
+            <div class="scope">Project level · Onboarded by Franchisor only</div>
+          </div>
+        </div>
+        <ul>
+          <li>Views project tasks assigned to them</li>
+          <li>Updates task status and progress</li>
+          <li>Uploads receipts, invoices and deliverables</li>
+          <li>Views documents shared by the franchisor</li>
+          <li>Signs engagement agreements digitally</li>
+        </ul>
+      </div>
+
+      <!-- Staff -->
+      <div class="acard">
+        <div class="acard-head">
+          <div class="aicon icon-blue">👷</div>
+          <div>
+            <h3>Non-Teaching Staff</h3>
+            <div class="scope">School level · HR self-service only</div>
+          </div>
+        </div>
+        <ul>
+          <li>Views own offer letter and employment terms</li>
+          <li>Applies for leave and tracks leave balance</li>
+          <li>Downloads payslips</li>
+          <li>Views own attendance records</li>
+        </ul>
+      </div>
+
+    </div><!-- /actors-grid -->
+  </div>
+
+
+  <!-- ══ SECTION 6 — KEY FLOWS ════════════════════════════════════════ -->
+  <div class="section">
+    <span class="eyebrow">Section 06</span>
+    <h2>How Actors Connect — <em>Key Flows</em></h2>
+
+    <div class="flow-wrap">
+      <div class="flow-title">Franchise Sales Funnel — Franchisor manages end to end</div>
+      <div class="flow">
+        <div class="fn">QR Scan /<br>Web Enquiry</div>
+        <div class="farrow">→</div>
+        <div class="fn">Prospect Portal<br>(ROI Calculator)</div>
+        <div class="farrow">→</div>
+        <div class="fn amb">Express Interest<br>(EOI + Fee)</div>
+        <div class="farrow">→</div>
+        <div class="fn dark">Partner Portal<br>(Project Begins)</div>
+        <div class="farrow">→</div>
+        <div class="fn">School Goes Live<br>on Oakit</div>
+      </div>
+    </div>
+
+    <div class="flow-wrap">
+      <div class="flow-title">Daily School Operation</div>
+      <div class="flow">
+        <div class="fn">Teacher marks<br>Attendance</div>
+        <div class="farrow">→</div>
+        <div class="fn">Oakie suggests<br>Lesson Plan</div>
+        <div class="farrow">→</div>
+        <div class="fn">Teacher posts<br>to Parent Feed</div>
+        <div class="farrow">→</div>
+        <div class="fn amb">Parent gets<br>notification</div>
+        <div class="farrow">→</div>
+        <div class="fn dark">Principal reviews<br>Coverage Report</div>
+      </div>
+    </div>
+
+    <div class="flow-wrap">
+      <div class="flow-title">Admissions Flow</div>
+      <div class="flow">
+        <div class="fn">Parent enquires<br>(walk-in / call)</div>
+        <div class="farrow">→</div>
+        <div class="fn">Admin logs enquiry<br>+ sends email</div>
+        <div class="farrow">→</div>
+        <div class="fn amb">Convert to<br>Admission</div>
+        <div class="farrow">→</div>
+        <div class="fn dark">Student + Parent<br>accounts created</div>
+        <div class="farrow">→</div>
+        <div class="fn">Fees assigned<br>+ collection begins</div>
+      </div>
+    </div>
+
+    <div class="flow-wrap">
+      <div class="flow-title">Vendor Onboarding — Franchisor only, not franchisee</div>
+      <div class="flow">
+        <div class="fn dark">Franchise Admin<br>invites vendor</div>
+        <div class="farrow">→</div>
+        <div class="fn">Vendor activates<br>account</div>
+        <div class="farrow">→</div>
+        <div class="fn">Tasks &amp; docs<br>assigned</div>
+        <div class="farrow">→</div>
+        <div class="fn amb">Vendor updates<br>progress</div>
+        <div class="farrow">→</div>
+        <div class="fn">Franchisor reviews<br>&amp; approves</div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══ SECTION 7 — OAKIE AI ══════════════════════════════════════════ -->
+  <div class="section">
+    <span class="eyebrow">Section 07</span>
+    <h2>Oakie — AI That is <em>Core, Not a Feature</em></h2>
+
+    <p>
+      Oakie is the platform's AI assistant. It is embedded into daily workflows — not a chatbot
+      bolted onto a reporting screen. In the user interface, we never use the word "AI".
+      Users interact with Oakie — a knowledgeable colleague, not a technology.
+    </p>
+
+    <div class="compare" style="grid-template-columns: 1fr 1fr 1fr;">
+      <div class="cbox grn" style="grid-template-columns: unset;">
+        <h3>📚 Curriculum RAG</h3>
+        <ul>
+          <li>Ingests PDF textbooks into vector search</li>
+          <li>Answers teacher questions about curriculum</li>
+          <li>Suggests topics based on coverage gaps</li>
+        </ul>
+      </div>
+      <div class="cbox grn">
+        <h3>📅 Lesson Planner</h3>
+        <ul>
+          <li>Generates monthly lesson plans</li>
+          <li>Respects holidays and working days</li>
+          <li>Carries forward uncovered topics</li>
+        </ul>
+      </div>
+      <div class="cbox grn">
+        <h3>📊 Coverage Analytics</h3>
+        <ul>
+          <li>Tracks what has been taught</li>
+          <li>Identifies gaps per subject</li>
+          <li>Principal visibility across all sections</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══ SECTION 8 — FRANCHISE VALUE ══════════════════════════════════ -->
+  <div class="section">
+    <span class="eyebrow">Section 08</span>
+    <h2>What Oakit Means for <em>Franchise Quality Control</em></h2>
+
+    <div class="compare">
+      <div class="cbox red">
+        <h3>⛔ Without Oakit</h3>
+        <ul>
+          <li>No visibility into what is taught at each branch</li>
+          <li>Parent engagement varies by teacher quality</li>
+          <li>Financial data lives in spreadsheets</li>
+          <li>New franchisee setup is manual and slow</li>
+          <li>Brand standards impossible to enforce at scale</li>
+          <li>Vendor projects tracked in emails and WhatsApp</li>
+        </ul>
+      </div>
+      <div class="cbox grn">
+        <h3>✅ With Oakit</h3>
+        <ul>
+          <li>Franchise admin sees curriculum coverage at every branch</li>
+          <li>Every parent gets the same quality of daily communication</li>
+          <li>Live financial dashboards across all schools</li>
+          <li>New franchisee onboarded through a structured portal</li>
+          <li>Social media, branding and communication are consistent</li>
+          <li>Vendor projects tracked with tasks, docs and sign-offs</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══ FOOTER ════════════════════════════════════════════════════════ -->
+  <div class="doc-footer">
+    <p style="font-size:16px; font-weight:800; color:#111827; margin-bottom:6px;">Oakit.ai</p>
+    <p>Shared in confidence and with respect — prepared exclusively for this engagement.</p>
+    <p style="margin-top:6px;">
+      Platform: <strong>oakit.silveroakjuniors.in</strong>
+    </p>
+  </div>
+
+
+</div>
+</body>
+</html>

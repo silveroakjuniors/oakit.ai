@@ -65,6 +65,10 @@ class UpstashRedis {
     return this.cmd('INCR', key);
   }
 
+  async incrby(key: string, increment: number): Promise<number> {
+    return this.cmd('INCRBY', key, increment);
+  }
+
   async hset(key: string, field: string, value: string): Promise<number> {
     return this.cmd('HSET', key, field, value);
   }

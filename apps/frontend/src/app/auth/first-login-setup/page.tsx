@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { API_BASE, apiGet, apiPost } from '@/lib/api';
 import { setToken, setRole, setSchoolCode } from '@/lib/auth';
 import OakitLogo from '@/components/OakitLogo';
-import { Lock, ShieldCheck, Loader2 } from 'lucide-react';
+import { ShieldCheck, Loader2 } from 'lucide-react';
+import PasswordInput from '@/components/ui/PasswordInput';
 
 interface SecurityQuestion { id: string; text: string; }
 
@@ -129,21 +130,15 @@ export default function FirstLoginSetupPage() {
               <form onSubmit={handlePasswordSet} className="space-y-4">
                 <div>
                   <label className="text-xs font-bold text-gray-400 uppercase tracking-widest block mb-1.5">New Password</label>
-                  <div className="relative">
-                    <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-300" />
-                    <input type="password" placeholder="At least 6 characters" value={newPassword}
-                      onChange={e => setNewPassword(e.target.value)} required
-                      className="w-full pl-10 pr-4 py-3 rounded-2xl border border-gray-200 bg-gray-50 text-sm font-medium text-gray-900 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500" />
-                  </div>
+                  <PasswordInput placeholder="At least 6 characters" value={newPassword}
+                    onChange={e => setNewPassword(e.target.value)} required
+                    inputClassName="pl-4 py-3 rounded-2xl border-gray-200 bg-gray-50 font-medium text-gray-900 placeholder-gray-300 focus:ring-emerald-500/25 focus:border-emerald-500" />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-gray-400 uppercase tracking-widest block mb-1.5">Confirm Password</label>
-                  <div className="relative">
-                    <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-300" />
-                    <input type="password" placeholder="Repeat password" value={confirmPassword}
-                      onChange={e => setConfirmPassword(e.target.value)} required
-                      className="w-full pl-10 pr-4 py-3 rounded-2xl border border-gray-200 bg-gray-50 text-sm font-medium text-gray-900 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500" />
-                  </div>
+                  <PasswordInput placeholder="Repeat password" value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)} required
+                    inputClassName="pl-4 py-3 rounded-2xl border-gray-200 bg-gray-50 font-medium text-gray-900 placeholder-gray-300 focus:ring-emerald-500/25 focus:border-emerald-500" />
                 </div>
                 {error && <p className="text-xs text-red-600 bg-red-50 rounded-xl px-4 py-2.5 font-medium">{error}</p>}
                 <button type="submit" disabled={loading}

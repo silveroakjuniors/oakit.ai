@@ -22,7 +22,7 @@ export default function BirthdayPanel({ birthdays, token }: Props) {
   if (birthdays.length === 0) return null;
 
   return (
-    <div className="bg-white rounded-2xl border border-pink-100 shadow-sm overflow-hidden">
+    <div className="bg-white rounded-2xl shadow-sm overflow-hidden" style={{ border: '1px solid rgba(255,182,193,0.4)' }}>
       <div className="px-4 pt-4 pb-3 border-b border-pink-50 flex items-center gap-2">
         <span className="text-lg">🎂</span>
         <div>
