@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oakit — Franchise to School Flow</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --g:#1B4332; --a:#E8960C; --text:#111827; --muted:#6B7280; --border:#E5E7EB; --bg:#F9FAFB; }
+  body { font-family:'Inter',sans-serif; background:var(--bg); color:var(--text); font-size:14px; line-height:1.65; }
+  .page { max-width:920px; margin:0 auto; padding:44px 24px 80px; }
+
+  /* Cover */
+  .cover { background:var(--g); border-radius:20px; padding:48px 44px; margin-bottom:52px; position:relative; overflow:hidden; }
+  .cover::after { content:''; position:absolute; right:-80px; top:-80px; width:320px; height:320px; background:rgba(232,150,12,0.1); border-radius:50%; pointer-events:none; }
+  .cover-label { font-size:10px; font-weight:700; letter-spacing:2.5px; text-transform:uppercase; color:rgba(255,255,255,0.4); margin-bottom:14px; }
+  .cover h1 { font-size:38px; font-weight:900; color:#fff; letter-spacing:-1px; line-height:1.1; margin-bottom:10px; }
+  .cover h1 span { color:var(--a); }
+  .cover-sub { font-size:15px; color:rgba(255,255,255,0.6); max-width:520px; }
+
+  /* Section */
+  .section { margin-bottom:52px; }
+  .eyebrow { font-size:10px; font-weight:700; letter-spacing:2.5px; text-transform:uppercase; color:var(--a); display:block; margin-bottom:8px; }
+  .section h2 { font-size:22px; font-weight:800; color:var(--text); letter-spacing:-0.4px; margin-bottom:20px; padding-bottom:12px; border-bottom:2px solid var(--border); }
+
+  /* Stage cards — the main timeline */
+  .stage { display:flex; gap:0; margin-bottom:0; }
+  .stage-num { width:52px; flex-shrink:0; display:flex; flex-direction:column; align-items:center; }
+  .stage-circle { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:800; color:#fff; flex-shrink:0; z-index:1; position:relative; }
+  .stage-line { width:2px; flex:1; min-height:20px; background:var(--border); margin:4px 0; }
+  .stage-body { flex:1; background:#fff; border:1px solid var(--border); border-radius:16px; padding:20px 22px; margin-bottom:16px; }
+  .stage-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .stage-title { font-size:15px; font-weight:800; color:var(--text); }
+  .stage-who { font-size:11px; font-weight:600; border-radius:999px; padding:3px 10px; }
+  .stage-desc { font-size:13px; color:#374151; margin-bottom:12px; line-height:1.6; }
+  .feat-list { list-style:none; padding:0; display:flex; flex-direction:column; gap:5px; }
+  .feat-list li { font-size:12px; color:#374151; padding-left:16px; position:relative; line-height:1.5; }
+  .feat-list li::before { content:'→'; position:absolute; left:0; color:var(--g); font-weight:700; font-size:11px; top:1px; }
+  .stage-email { background:#F0FDF4; border:1px solid #BBF7D0; border-radius:10px; padding:10px 14px; margin-top:10px; }
+  .stage-email p { font-size:12px; color:#065F46; margin:0; }
+  .stage-email strong { color:var(--g); }
+  .stage-portal { background:#EFF6FF; border:1px solid #BFDBFE; border-radius:10px; padding:10px 14px; margin-top:8px; }
+  .stage-portal p { font-size:12px; color:#1E40AF; margin:0; }
+
+  /* Role tag colours */
+  .tag-public  { background:#F3F4F6; color:#374151; }
+  .tag-prospect{ background:#FEF9C3; color:#92400E; }
+  .tag-fa      { background:#FFEDD5; color:#92400E; }
+  .tag-partner { background:#DCFCE7; color:#065F46; }
+  .tag-school  { background:#DBEAFE; color:#1E40AF; }
+  .tag-teacher { background:#CCFBF1; color:#065F46; }
+  .tag-parent  { background:#FCE7F3; color:#9D174D; }
+  .tag-principal{ background:#EDE9FE; color:#5B21B6; }
+
+  /* Callout */
+  .callout { background:#F0FDF4; border-left:4px solid var(--g); border-radius:0 12px 12px 0; padding:16px 20px; margin:16px 0; }
+  .callout p { font-size:13px; color:#1B4332; margin:0; }
+
+  /* Credentials table */
+  .cred-table { width:100%; border-collapse:collapse; font-size:13px; background:#fff; border-radius:12px; overflow:hidden; border:1px solid var(--border); }
+  .cred-table th { background:var(--g); color:#fff; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; padding:10px 16px; text-align:left; }
+  .cred-table td { padding:10px 16px; border-bottom:1px solid var(--border); vertical-align:top; }
+  .cred-table tr:last-child td { border-bottom:none; }
+  .cred-table tr:nth-child(even) td { background:#F9FAFB; }
+  .mono { font-family:monospace; background:#F3F4F6; border-radius:4px; padding:2px 7px; font-size:12px; }
+
+  /* What school gets */
+  .feature-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin:16px 0; }
+  .fcard { background:#fff; border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .fcard h4 { font-size:12px; font-weight:700; color:var(--text); margin-bottom:5px; }
+  .fcard p { font-size:11px; color:var(--muted); line-height:1.5; }
+
+  /* Flow diagram */
+  .flow-row { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px; margin:12px 0; }
+  .fn { background:#F0FDF4; border:1.5px solid #BBF7D0; color:var(--g); border-radius:10px; padding:10px 16px; font-size:12px; font-weight:700; text-align:center; min-width:110px; line-height:1.4; }
+  .fn.dark { background:var(--g); color:#fff; border-color:var(--g); }
+  .fn.amb  { background:var(--a); color:#fff; border-color:var(--a); }
+  .fn.gray { background:#F3F4F6; color:#374151; border-color:var(--border); }
+  .farrow { font-size:16px; color:#9CA3AF; padding:0 4px; }
+
+  /* Footer */
+  .doc-footer { border-top:1px solid var(--border); padding-top:24px; margin-top:48px; text-align:center; font-size:12px; color:var(--muted); }
+
+  @media print {
+    body { background:#fff; }
+    .page { padding:20px; }
+    .stage-body { break-inside:avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- COVER -->
+  <div class="cover">
+    <div class="cover-label">Oakit.ai — Complete Flow Documentation</div>
+    <h1>Franchise to School<br><span>End-to-End Flow</span></h1>
+    <p class="cover-sub">From the moment someone scans a QR code to the day their school is live on Oakit — every step, every actor, every email.</p>
+  </div>
+
+
+  <!-- BIG PICTURE FLOW -->
+  <div class="section">
+    <span class="eyebrow">At a Glance</span>
+    <h2>The Complete Journey</h2>
+    <div class="flow-row">
+      <div class="fn gray">QR Scan</div>
+      <div class="farrow">→</div>
+      <div class="fn">Prospect<br>Portal</div>
+      <div class="farrow">→</div>
+      <div class="fn amb">EOI Signed<br>₹50,000</div>
+      <div class="farrow">→</div>
+      <div class="fn dark">Partner<br>Portal</div>
+      <div class="farrow">→</div>
+      <div class="fn">Setup &amp;<br>Vendors</div>
+      <div class="farrow">→</div>
+      <div class="fn amb">Grand<br>Opening</div>
+      <div class="farrow">→</div>
+      <div class="fn dark">School live<br>on Oakit</div>
+    </div>
+  </div>
+
+
+  <!-- STAGE 1 -->
+  <div class="section">
+    <span class="eyebrow">Stage 1</span>
+    <h2>Prospect — Enquiry to Portal</h2>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:var(--g);">1</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Franchise Enquiry — Public Landing Page</span>
+          <span class="stage-who tag-public">Public — No login</span>
+        </div>
+        <div class="stage-desc">Someone scans a QR code or clicks a link and lands on <strong>oakit.silveroakjuniors.in/franchise-enquiry</strong>. No login needed.</div>
+        <ul class="feat-list">
+          <li>Sees the brand story, stats (74% Year-1 ROI, 14-month payback, Rs 12.5L setup)</li>
+          <li>Fills name, mobile, email, city, optional message</li>
+          <li>Submits — instantly gets a portal invite by email</li>
+        </ul>
+        <div class="stage-email">
+          <p><strong>Email sent immediately to prospect</strong> — branded Silver Oak Juniors template with:<br>
+          Portal activation link · What's inside (ROI calc, Investment, Journey) · Key numbers table<br>
+          <strong>CC:</strong> pavan.kumar@silveroakjuniors.in &nbsp;|&nbsp; <strong>BCC:</strong> info@, sushma.pavan@, pavan1.tn@gmail.com</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:var(--a);">2</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Prospect Portal — Explore &amp; Express Interest</span>
+          <span class="stage-who tag-prospect">Prospect login</span>
+        </div>
+        <div class="stage-desc">Prospect clicks the email link, sets a password, and enters their personalised portal.</div>
+        <ul class="feat-list">
+          <li><strong>Overview tab</strong> — brand story, why Silver Oak Juniors, key metrics</li>
+          <li><strong>ROI Calculator</strong> — interactive, real-time 3-year projections for 40 &amp; 60 student scenarios. Every variable adjustable. Saves calculation.</li>
+          <li><strong>Investment tab</strong> — Rs 12,50,000 setup cost broken down item by item with bar chart</li>
+          <li><strong>Journey tab</strong> — 7-step visual timeline from EOI to Grand Opening</li>
+          <li><strong>Express Interest button</strong> — marks status as "interested", notifies franchise admin instantly</li>
+        </ul>
+        <div class="stage-portal">
+          <p><strong>Login:</strong> oakit.silveroakjuniors.in/prospect/login &nbsp;·&nbsp; Email + password set at activation</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:#374151;">3</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Franchise Admin — Prospect Management</span>
+          <span class="stage-who tag-fa">Franchise Admin</span>
+        </div>
+        <div class="stage-desc">Franchise admin sees every prospect in a pipeline view with status tracking.</div>
+        <ul class="feat-list">
+          <li>List and filter prospects by status (lead_captured → invited → portal_accessed → interested → eoi_signed)</li>
+          <li>View each prospect's activity log and their saved ROI calculation</li>
+          <li>Send reminder emails to inactive prospects</li>
+          <li>Mark EOI as signed when payment is received</li>
+          <li><strong>Convert to Partner</strong> — one click creates the partner account and sends the welcome email</li>
+        </ul>
+        <div class="stage-portal">
+          <p><strong>Login:</strong> oakit.silveroakjuniors.in/franchise-admin/login &nbsp;·&nbsp; admin@silveroakjuniors.in / Demo@2024</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- STAGE 2 -->
+  <div class="section">
+    <span class="eyebrow">Stage 2</span>
+    <h2>Partner — EOI Signed to School Ready</h2>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:var(--g);">4</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">EOI Signed — Partner Account Created</span>
+          <span class="stage-who tag-partner">Partner + Franchise Admin</span>
+        </div>
+        <div class="stage-desc">When franchise admin clicks "Convert to Partner", the system automatically creates the partner account and sends a full welcome email.</div>
+        <ul class="feat-list">
+          <li>Partner account created with the same email as the prospect</li>
+          <li>Onboarding project auto-created with the standard 7-step checklist</li>
+          <li>Partner receives activation email with partner portal link</li>
+          <li>Prospect portal shows a "My Project" tab directing them to the partner portal</li>
+        </ul>
+        <div class="stage-email">
+          <p><strong>Welcome email sent to partner</strong> — lists all 4 partner portal features (project, documents, vendors, meetings)<br>
+          <strong>CC:</strong> pavan.kumar@silveroakjuniors.in &nbsp;|&nbsp; <strong>BCC:</strong> info@, sushma.pavan@, pavan1.tn@gmail.com</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:var(--a);">5</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Partner Portal — Onboarding Project</span>
+          <span class="stage-who tag-partner">Partner login</span>
+        </div>
+        <div class="stage-desc">The franchisee logs into their partner portal and works through their onboarding project.</div>
+        <ul class="feat-list">
+          <li><strong>Checklist</strong> — 7-step tasks (site selection, fit-out, signage, training, Oakit setup, grand opening)</li>
+          <li><strong>Documents</strong> — upload signed agreements, receipts, franchisor-shared docs visible separately</li>
+          <li><strong>Vendor tracking</strong> — see all vendors assigned to their project, track task completion</li>
+          <li><strong>Meeting records</strong> — log meetings with franchise team, track action items</li>
+          <li><strong>Progress updates</strong> — add progress notes per task with percentage completion</li>
+          <li><strong>Digital agreement signing</strong> — franchise admin countersigns agreements in the system</li>
+        </ul>
+        <div class="stage-portal">
+          <p><strong>Login:</strong> oakit.silveroakjuniors.in/partner/login &nbsp;·&nbsp; pavan.nagaraj@silveroakjuniors.in / Demo@2024</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:#374151;">6</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Vendor Coordination</span>
+          <span class="stage-who tag-fa">Franchise Admin + Vendor</span>
+        </div>
+        <div class="stage-desc">Franchise admin onboards vendors (construction, furniture, fit-out) and assigns them to the project. Vendors get their own portal.</div>
+        <ul class="feat-list">
+          <li>Franchise admin invites vendor by email — vendor sets password and activates account</li>
+          <li>Franchise admin assigns tasks from the project checklist to the vendor</li>
+          <li>Franchise admin shares documents (layouts, specs, agreements) directly to the vendor</li>
+          <li>Vendor uploads receipts, invoices, deliverables and progress photos</li>
+          <li>Vendor signs engagement agreements digitally</li>
+          <li>Franchise admin reviews, approves and countersigns in their portal</li>
+        </ul>
+        <div class="stage-portal">
+          <p><strong>Vendor login:</strong> oakit.silveroakjuniors.in/vendor/login &nbsp;·&nbsp; kenneth.mark@kmconsulting.org.in / Demo@2024</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- STAGE 3 -->
+  <div class="section">
+    <span class="eyebrow">Stage 3</span>
+    <h2>School Goes Live on Oakit</h2>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:var(--g);">7</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">School Created — Admin &amp; Principal Set Up</span>
+          <span class="stage-who tag-school">School Admin</span>
+        </div>
+        <div class="stage-desc">Super admin creates the school on Oakit. The school admin is set up and runs the Setup Wizard to configure the school.</div>
+        <ul class="feat-list">
+          <li>Setup Wizard — school name, branding, classes, sections, academic year</li>
+          <li>Add users — teachers, principal, non-teaching staff</li>
+          <li>Upload curriculum PDFs — Oakie ingests and indexes them for lesson planning</li>
+          <li>Configure fee structures, holiday calendar, WhatsApp integration</li>
+          <li>Google Drive integration for media storage</li>
+          <li>Financial module enabled — fee collection, salary, expenses</li>
+        </ul>
+        <div class="stage-portal">
+          <p><strong>Admin login:</strong> oakit.silveroakjuniors.in/login &nbsp;·&nbsp; School code: soj &nbsp;·&nbsp; Mobile: 1111111111 / aaaaaa</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:#5B21B6;">8</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Principal — Academic Oversight</span>
+          <span class="stage-who tag-principal">Principal</span>
+        </div>
+        <div class="stage-desc">The principal sees the full school health dashboard and manages teachers, curriculum and HR.</div>
+        <ul class="feat-list">
+          <li>Live dashboard — attendance, teacher performance, curriculum coverage, fee snapshot</li>
+          <li>Salary management — assign gross salary, process monthly payroll, generate payslips (PIN-protected)</li>
+          <li>Terminate staff — creates employment record, revokes access immediately</li>
+          <li>Coverage reports — which sections are on track, which are falling behind</li>
+          <li>Smart alerts — absent students, uncovered topics, missing plans</li>
+          <li>Social media — review and publish to Instagram and Facebook</li>
+        </ul>
+        <div class="stage-portal">
+          <p><strong>Principal login:</strong> soj + 9008166243 (Sushma Pavan)</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:#0F766E;">9</div>
+        <div class="stage-line"></div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Teacher (OAK Guide) — Daily Operations</span>
+          <span class="stage-who tag-teacher">Teacher</span>
+        </div>
+        <div class="stage-desc">Every school day runs through the teacher portal. Oakie handles the planning so teachers focus on the children.</div>
+        <ul class="feat-list">
+          <li>Mark attendance in under 60 seconds — parents notified instantly if child is absent</li>
+          <li>Oakie suggests today's lesson based on curriculum progress and uncovered topics</li>
+          <li>Mark topics as covered — gaps tracked automatically and carried forward</li>
+          <li>Post photos and notes to parent feed — parents see their child's day before pickup</li>
+          <li>Assign homework — visible to parent immediately in their portal</li>
+          <li>Record milestones, observations, generate holistic term reports</li>
+          <li>Share classroom photos to school Instagram/Facebook with one click</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="stage-num">
+        <div class="stage-circle" style="background:#BE185D;">10</div>
+      </div>
+      <div class="stage-body">
+        <div class="stage-header">
+          <span class="stage-title">Parent — Engaged Every Day</span>
+          <span class="stage-who tag-parent">Parent</span>
+        </div>
+        <div class="stage-desc">Parents are connected to their child's day in real time. No more "what did you do at school today?" uncertainty.</div>
+        <ul class="feat-list">
+          <li>Daily feed — photos and notes from the classroom, same day</li>
+          <li>Attendance — see present/absent status, instant notification if absent</li>
+          <li>Homework — view all assignments, track pending and submitted</li>
+          <li>Fees — view balance, pay online directly from the app</li>
+          <li>Progress reports — access holistic term reports when published</li>
+          <li>Direct message their child's teacher — no WhatsApp group needed</li>
+          <li>School calendar, announcements, circulars — all in one place</li>
+        </ul>
+        <div class="stage-portal">
+          <p><strong>Parent login:</strong> soj + 8073427315 / Test@1234 (test account)</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- WHAT FRANCHISE ADMIN SEES ACROSS ALL SCHOOLS -->
+  <div class="section">
+    <span class="eyebrow">Franchisor View</span>
+    <h2>What the Franchisor Sees Across All 20 Schools</h2>
+
+    <div class="callout">
+      <p><strong>No site visit needed. No phone calls. No monthly reports.</strong> The franchise admin logs in once and sees every school in the network — live, right now.</p>
+    </div>
+
+    <div class="feature-grid">
+      <div class="fcard">
+        <h4>Curriculum Coverage</h4>
+        <p>Which sections are on track, which are falling behind — per school, per class. Brand standard enforced.</p>
+      </div>
+      <div class="fcard">
+        <h4>Attendance Trends</h4>
+        <p>Attendance rate per school this week. Alert when a school drops below threshold.</p>
+      </div>
+      <div class="fcard">
+        <h4>Teacher Performance</h4>
+        <p>Which teachers are consistent planners. Who hasn't updated their plan this week.</p>
+      </div>
+      <div class="fcard">
+        <h4>Fee Collection</h4>
+        <p>Monthly collection summary per school. Pending fees and problematic accounts visible.</p>
+      </div>
+      <div class="fcard">
+        <h4>New Prospects</h4>
+        <p>Every new enquiry lands in the pipeline. Track from QR scan to converted partner.</p>
+      </div>
+      <div class="fcard">
+        <h4>Vendor Projects</h4>
+        <p>All ongoing school setup projects tracked with tasks, documents and sign-offs.</p>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- LOGIN SUMMARY TABLE -->
+  <div class="section">
+    <span class="eyebrow">Quick Reference</span>
+    <h2>All Portal Logins</h2>
+
+    <table class="cred-table">
+      <thead>
+        <tr>
+          <th>Portal</th>
+          <th>URL</th>
+          <th>Username</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Franchise Enquiry</strong></td>
+          <td><span class="mono">/franchise-enquiry</span></td>
+          <td>No login — public</td>
+          <td>QR landing page, form submission</td>
+        </tr>
+        <tr>
+          <td><strong>Prospect Portal</strong></td>
+          <td><span class="mono">/prospect/login</span></td>
+          <td>Email + password (set at invite)</td>
+          <td>ROI calculator, investment, journey</td>
+        </tr>
+        <tr>
+          <td><strong>Franchise Admin</strong></td>
+          <td><span class="mono">/franchise-admin/login</span></td>
+          <td>admin@silveroakjuniors.in</td>
+          <td>Prospects, vendors, all schools</td>
+        </tr>
+        <tr>
+          <td><strong>Franchise Partner</strong></td>
+          <td><span class="mono">/partner/login</span></td>
+          <td>Email (same as prospect)</td>
+          <td>Onboarding project, documents, vendors</td>
+        </tr>
+        <tr>
+          <td><strong>Vendor</strong></td>
+          <td><span class="mono">/vendor/login</span></td>
+          <td>Email + password (set at invite)</td>
+          <td>Project tasks, documents, meetings</td>
+        </tr>
+        <tr>
+          <td><strong>School Login</strong><br><small>(Admin, Principal, Teacher, Parent)</small></td>
+          <td><span class="mono">/login</span></td>
+          <td>School code + mobile number</td>
+          <td>Role determined at login</td>
+        </tr>
+        <tr>
+          <td><strong>Student Portal</strong></td>
+          <td><span class="mono">/student/login</span></td>
+          <td>Username + password</td>
+          <td>Feed, quizzes, homework</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+
+  <div class="doc-footer">
+    <p style="font-weight:800; color:#111827; margin-bottom:4px;">Oakit.ai</p>
+    <p>Complete Franchise Flow — Silver Oak Juniors</p>
+  </div>
+
+</div>
+</body>
+</html>
