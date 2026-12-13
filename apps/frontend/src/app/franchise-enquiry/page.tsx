@@ -169,8 +169,8 @@ export default function FranchiseEnquiryPage() {
             {/* Mascot */}
             <div className="flex justify-center md:justify-end items-end">
               <img src="/pa.png" alt="Silver Oak Juniors Lion Mascot"
-                className="w-56 md:w-72 drop-shadow-2xl select-none"
-                style={{ filter: 'drop-shadow(0 20px 40px rgba(0,0,0,0.4))' }} />
+                className="w-56 md:w-72 select-none"
+                style={{ filter: 'drop-shadow(0 20px 40px rgba(0,0,0,0.5))' }} />
             </div>
           </div>
         </div>
@@ -359,8 +359,10 @@ export default function FranchiseEnquiryPage() {
             franchise@silveroakjuniors.in · Bangalore, India · &copy; {new Date().getFullYear()} Silver Oak Juniors
           </p>
           <div className="flex items-center gap-2">
-            <img src="/pa.png" alt="" className="w-10 opacity-80" />
-            <p className="text-white/40 text-xs">Powered by Oakit.ai</p>
+            <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/10 flex items-center justify-center">
+              <img src="/favicon.ico" alt="Oakit" className="w-6 h-6 object-contain" onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }} />
+            </div>
+            <p className="text-white/40 text-xs">Powered by <span className="text-white/60 font-semibold">oakit.ai</span></p>
           </div>
         </div>
       </div>

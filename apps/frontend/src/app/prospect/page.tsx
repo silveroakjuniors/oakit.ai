@@ -411,7 +411,7 @@ const TABS = [
 
 export default function ProspectPortal() {
   const router = useRouter();
-  const [tab, setTab] = useState<'welcome'|'roi'|'investment'|'journey'>('welcome');
+  const [tab, setTab] = useState<'welcome'|'roi'|'investment'|'journey'|'partner'>('welcome');
   const [me, setMe] = useState<ProspectMe | null>(null);
   const [loading, setLoading] = useState(true);
   const [expressed, setExpressed] = useState(false);
@@ -491,6 +491,12 @@ export default function ProspectPortal() {
               <t.icon size={13} /> {t.label}
             </button>
           ))}
+          {(me?.status === 'eoi_signed' || me?.status === 'converted') && (
+            <button onClick={() => setTab('partner')}
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all -mb-px ${tab==='partner' ? 'border-[#E8960C] text-[#E8960C]' : 'border-transparent text-[#E8960C]/60 hover:text-[#E8960C]'}`}>
+              <Award size={13} /> My Project
+            </button>
+          )}
         </div>
       </header>
 
@@ -508,6 +514,51 @@ export default function ProspectPortal() {
         {tab === 'roi' && <ROITab prospectEmail={me?.email || ''} token={token()} />}
         {tab === 'investment' && <InvestmentTab />}
         {tab === 'journey' && <JourneyTab />}
+        {tab === 'partner' && (
+          <div className="space-y-5">
+            <div className="bg-gradient-to-br from-[#1B4332] to-[#2d6a4f] rounded-3xl p-6 md:p-8 text-center">
+              <div className="w-16 h-16 rounded-full bg-white/10 flex items-center justify-center mx-auto mb-4">
+                <CheckCircle2 size={30} className="text-[#E8960C]" />
+              </div>
+              <h2 className="text-white font-extrabold text-xl mb-2">Your EOI is Signed — You are a Partner</h2>
+              <p className="text-white/70 text-sm mb-6 max-w-md mx-auto leading-relaxed">
+                Your onboarding project, document signing, vendor coordination and checklist are all available in your dedicated Partner Portal. Use the same email address and your partner password to log in.
+              </p>
+              <a href="/partner/login"
+                className="inline-flex items-center gap-2 px-8 py-4 rounded-2xl font-bold text-sm"
+                style={{ background: 'linear-gradient(135deg,#E8960C,#d4790a)' }}>
+                <ArrowRight size={16} className="text-white" />
+                <span className="text-white">Go to Partner Portal</span>
+              </a>
+            </div>
+            <div className="bg-white border border-gray-100 rounded-2xl p-6">
+              <h3 className="text-base font-extrabold text-gray-900 mb-4">What's in your Partner Portal</h3>
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  { icon: Briefcase, title: 'Onboarding Project', desc: '7-step checklist from site selection to grand opening. Each task is tracked.' },
+                  { icon: BookOpen, title: 'Document Signing', desc: 'Upload and sign franchise agreements and deliverables digitally.' },
+                  { icon: Users, title: 'Vendor Coordination', desc: 'Track all vendors assigned to your project — construction, furniture, fit-out.' },
+                  { icon: Award, title: 'Meeting Records', desc: 'Log meetings with the franchise team. Action items tracked automatically.' },
+                ].map(c => (
+                  <div key={c.title} className="bg-gray-50 rounded-2xl p-4 flex gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#1B4332]/8 flex items-center justify-center shrink-0">
+                      <c.icon size={18} className="text-[#1B4332]" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-gray-900 mb-0.5">{c.title}</p>
+                      <p className="text-xs text-gray-500 leading-relaxed">{c.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-5 bg-amber-50 border border-amber-200 rounded-xl p-4">
+                <p className="text-xs text-amber-800 font-medium">
+                  <strong>Partner Portal Login:</strong> oakit.silveroakjuniors.in/partner/login — use your registered email address. If you haven't activated your partner account yet, check your inbox for the activation link from Silver Oak Juniors.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
       <div className="max-w-4xl mx-auto px-4 pb-10">

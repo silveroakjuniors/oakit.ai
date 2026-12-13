@@ -189,15 +189,65 @@ router.post('/:id/convert-to-partner', async (req: any, res: Response) => {
       const link = `${baseUrl}/partner/accept-invite?token=${inviteToken}`;
       try {
         const { sendMail } = await import('../../lib/mailer');
+        const html = `<!DOCTYPE html>
+<html><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;font-family:'Segoe UI',Arial,sans-serif;background:#F7F8FA;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#F7F8FA;padding:32px 16px;">
+<tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 2px 24px rgba(0,0,0,0.09);">
+  <tr><td style="background:#1B4332;padding:32px 40px 28px;">
+    <div style="font-size:24px;font-weight:900;color:#fff;">Silver Oak Juniors</div>
+    <div style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:4px;font-weight:600;letter-spacing:2px;text-transform:uppercase;">Welcome to the Family</div>
+  </td></tr>
+  <tr><td style="background:#E8960C;padding:14px 40px;">
+    <p style="margin:0;font-size:13px;font-weight:700;color:#fff;">You are now an official Silver Oak Juniors Franchise Partner.</p>
+  </td></tr>
+  <tr><td style="padding:36px 40px 28px;">
+    <p style="margin:0 0 16px;font-size:18px;font-weight:800;color:#1B4332;">Congratulations, ${p.name}!</p>
+    <p style="margin:0 0 20px;font-size:14px;color:#374151;line-height:1.75;">
+      Your EOI has been signed and accepted. You are officially part of the Silver Oak Juniors franchise family. Your Partner Portal is now ready — this is where your onboarding journey begins.
+    </p>
+    <div style="border:1px solid #E5E7EB;border-radius:12px;overflow:hidden;margin-bottom:24px;">
+      <div style="background:#F9FAFB;padding:12px 20px;border-bottom:1px solid #E5E7EB;">
+        <p style="margin:0;font-size:11px;font-weight:700;color:#374151;text-transform:uppercase;letter-spacing:0.8px;">Your Partner Portal Includes</p>
+      </div>
+      <table width="100%" cellpadding="0" cellspacing="0">
+        <tr><td style="padding:10px 20px;font-size:13px;border-bottom:1px solid #F3F4F6;"><strong style="color:#1B4332;">Onboarding Checklist</strong> — Your 7-step journey from setup to grand opening</td></tr>
+        <tr><td style="padding:10px 20px;font-size:13px;border-bottom:1px solid #F3F4F6;"><strong style="color:#1B4332;">Document Management</strong> — Upload, sign, and track all agreements and deliverables</td></tr>
+        <tr><td style="padding:10px 20px;font-size:13px;border-bottom:1px solid #F3F4F6;"><strong style="color:#1B4332;">Vendor Coordination</strong> — Track infrastructure and setup tasks with assigned vendors</td></tr>
+        <tr><td style="padding:10px 20px;font-size:13px;"><strong style="color:#1B4332;">Meeting Records</strong> — Log and track all meetings and action items with the franchise team</td></tr>
+      </table>
+    </div>
+    <table cellpadding="0" cellspacing="0" style="margin-bottom:24px;width:100%;">
+      <tr><td style="background:#1B4332;border-radius:10px;padding:14px 32px;text-align:center;">
+        <a href="${link}" style="color:#fff;font-weight:700;font-size:14px;text-decoration:none;display:block;">Activate Your Partner Portal</a>
+      </td></tr>
+    </table>
+    <p style="margin:0 0 4px;font-size:13px;color:#9CA3AF;">After activating, log in anytime at: <a href="${baseUrl}/partner/login" style="color:#1B4332;font-weight:600;">${baseUrl}/partner/login</a></p>
+    <p style="margin:16px 0 4px;font-size:14px;color:#374151;">With warm regards,</p>
+    <p style="margin:0 0 4px;font-size:14px;font-weight:700;color:#1B4332;">The Silver Oak Juniors Franchise Team</p>
+    <p style="margin:0 0 20px;font-size:13px;color:#9CA3AF;">Seegehalli, Bengaluru</p>
+    <p style="font-size:12px;color:#9CA3AF;">Questions: <a href="mailto:franchise@silveroakjuniors.in" style="color:#1B4332;font-weight:600;">franchise@silveroakjuniors.in</a> · +91 88841 51721</p>
+  </td></tr>
+  <tr><td style="background:#1B4332;padding:20px 40px;text-align:center;">
+    <p style="margin:0;font-size:11px;color:rgba(255,255,255,0.4);">
+      Powered by <a href="https://oakit.silveroakjuniors.in" style="color:#E8960C;font-weight:700;text-decoration:none;">oakit.ai</a>
+    </p>
+  </td></tr>
+</table>
+</td></tr>
+</table>
+</body></html>`;
         await sendMail({
           to: p.email,
           subject: 'Welcome to Silver Oak Juniors — Your Partner Portal is Ready',
-          html: `<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:32px;">
-            <h2 style="color:#1B4332;">Congratulations, ${p.name}!</h2>
-            <p style="color:#555;">Your EOI has been accepted. You are now an official Silver Oak Juniors franchise partner. Click below to set up your partner portal and begin your onboarding journey.</p>
-            <a href="${link}" style="display:inline-block;margin:16px 0;background:#1B4332;color:#fff;text-decoration:none;padding:14px 28px;border-radius:8px;font-weight:700;">Set Up Partner Portal</a>
-          </div>`,
+          html,
+          cc: 'pavan.kumar@silveroakjuniors.in',
         });
+        // BCC
+        for (const bcc of ['info@silveroakjuniors.in', 'sushma.pavan@silveroakjuniors.in', 'pavan1.tn@gmail.com']) {
+          sendMail({ to: bcc, subject: `[FYI] Prospect converted to partner: ${p.name}`, html }).catch(() => {});
+        }
       } catch {}
       return res.json({ success: true, partner_id: partnerId });
     } catch (err) {
