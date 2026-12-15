@@ -16,54 +16,56 @@ import fs from 'fs';
 import { pool } from '../../lib/db';
 import { jwtVerify } from '../../middleware/auth';
 import { sendDocumentSubmitted } from '../../lib/mailer';
-import { createClient } from '@supabase/supabase-js';
+import { getFranchiseDrive, ensureProjectDocFolder, ensureSubfolder, uploadToFranchiseDrive } from '../../lib/franchiseDrive';
 
-const VENDOR_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'oakit-uploads';
-function getSupabase() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key || key === 'your_service_role_key_here') return null;
-  return createClient(url, key);
-}
-
-/** Upload buffer to Supabase Storage under vendor-docs/, return public URL */
-async function uploadVendorDoc(localPath: string, originalName: string, mimeType: string, vendorId: string): Promise<string> {
-  const supabase = getSupabase();
-  const ext = path.extname(originalName) || '';
-  const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
-  const storagePath = `vendor-docs/${vendorId}/${filename}`;
-
-  if (!supabase) {
-    // Fallback: keep local path and return a download URL
-    return storagePath; // caller stores the multer temp path in drive_file_id
+/** Upload a vendor doc to the franchise's Google Drive.
+ *  Folder structure: <franchise root> / Vendor_<vendorName> / <projectName> / Documents
+ *  Falls back to local relative path when Drive is not configured.
+ *  Returns { storedPath, webViewLink }
+ */
+async function uploadVendorDocToDrive(opts: {
+  franchiseId: string;
+  vendorName: string;
+  projectName: string;
+  localPath: string;
+  fileName: string;
+  mimeType: string;
+}): Promise<{ storedPath: string; webViewLink: string | null }> {
+  const drive = await getFranchiseDrive(opts.franchiseId);
+  if (drive) {
+    try {
+      const vendorFolder = `Vendor_${opts.vendorName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+      const projectFolderId = await ensureProjectDocFolder(drive, vendorFolder, opts.projectName);
+      if (projectFolderId) {
+        const docsFolderId = await ensureSubfolder(drive, projectFolderId, 'Documents');
+        const buffer = fs.readFileSync(opts.localPath);
+        const up = await uploadToFranchiseDrive(drive, docsFolderId, opts.fileName, opts.mimeType, buffer);
+        fs.unlink(opts.localPath, () => {});
+        if (up) {
+          return { storedPath: `gdrive:${up.driveFileId}`, webViewLink: up.webViewLink };
+        }
+      }
+    } catch (err) {
+      console.error('[vendorPortal] Drive upload failed, falling back to local:', (err as any).message);
+    }
   }
-
-  const buffer = fs.readFileSync(localPath);
-  const { error } = await supabase.storage.from(VENDOR_BUCKET).upload(storagePath, buffer, {
-    contentType: mimeType,
-    upsert: false,
-  });
-  if (error) throw new Error(`Storage upload failed: ${error.message}`);
-  fs.unlink(localPath, () => {});
-
-  const { data } = supabase.storage.from(VENDOR_BUCKET).getPublicUrl(storagePath);
-  return data.publicUrl;
+  // Fallback: local path
+  const relPath = path.relative(process.env.UPLOAD_DIR || './uploads', opts.localPath);
+  return { storedPath: relPath, webViewLink: null };
 }
 
-/** Get a fresh signed URL (1h) for a stored vendor doc */
+/** Derive a view URL from whatever was stored in drive_file_id */
 function getVendorDocUrl(driveFileId: string): string | null {
   if (!driveFileId) return null;
-  // Already a full URL (Supabase public URL stored from previous upload)
-  if (driveFileId.startsWith('http')) return driveFileId;
-  // Local path fallback — return download endpoint
-  if (driveFileId.startsWith('./') || driveFileId.startsWith('/') || driveFileId.includes('\\') || !driveFileId.includes('/')) {
-    return null; // local files gone on redeploy
+  // Google Drive file ID stored with gdrive: prefix
+  if (driveFileId.startsWith('gdrive:')) {
+    const fileId = driveFileId.replace('gdrive:', '');
+    return `https://drive.google.com/file/d/${fileId}/view`;
   }
-  // Supabase storage path
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data } = supabase.storage.from(VENDOR_BUCKET).getPublicUrl(driveFileId);
-  return data.publicUrl;
+  // Legacy: full https URL stored directly (old Supabase path)
+  if (driveFileId.startsWith('http')) return driveFileId;
+  // Local path — file gone on redeploy
+  return null;
 }
 
 const router = Router();
@@ -283,14 +285,28 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
 
     const { category, notes, checklist_item_id } = req.body;
 
-    // Upload to Supabase Storage (falls back to local path if Supabase not configured)
+    // Upload to Google Drive (falls back to local path if Drive not configured)
+    const vendorRow2 = await pool.query('SELECT name, franchise_id FROM franchise_vendors WHERE id=$1', [vendorId]);
+    const vendorName = vendorRow2.rows[0]?.name || 'Vendor';
+    const franchiseId = vendorRow2.rows[0]?.franchise_id || proj.rows[0]?.franchise_id;
+
     let storedPath: string;
+    let webViewLink: string | null = null;
     try {
-      storedPath = await uploadVendorDoc(file.path, file.originalname, file.mimetype, vendorId);
+      const up = await uploadVendorDocToDrive({
+        franchiseId,
+        vendorName,
+        projectName: proj.rows[0].name,
+        localPath: file.path,
+        fileName: file.originalname,
+        mimeType: file.mimetype,
+      });
+      storedPath = up.storedPath;
+      webViewLink = up.webViewLink;
     } catch (uploadErr: any) {
       fs.unlink(file.path, () => {});
       console.error('[vendor/documents upload]', uploadErr);
-      return res.status(500).json({ error: `File storage failed: ${uploadErr.message}` });
+      return res.status(500).json({ error: `File upload failed: ${uploadErr.message}` });
     }
 
     const result = await pool.query(
@@ -310,12 +326,7 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
        notes || null]
     );
 
-    // Attach view URL to response
-    const doc = { ...result.rows[0], view_url: getVendorDocUrl(storedPath) };
-
-    // Get vendor name for notification
-    const vendorRow = await pool.query('SELECT name FROM franchise_vendors WHERE id=$1', [vendorId]);
-    const vendorName = vendorRow.rows[0]?.name || 'Vendor';
+    const doc = { ...result.rows[0], view_url: webViewLink || getVendorDocUrl(storedPath) };
 
     // Notify franchisor
     const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
