@@ -298,13 +298,28 @@ router.get('/projects/:id', async (req: Request, res: Response) => {
     );
 
     const docs = await pool.query(
-      `SELECT d.*, fci.title AS checklist_item_title
+      `SELECT d.id, d.file_name, d.mime_type, d.file_size_bytes, d.category,
+              d.document_kind, d.notes, d.created_at, d.drive_file_id,
+              fci.title AS checklist_item_title,
+              CASE
+                WHEN d.uploaded_by_vendor_id IS NOT NULL THEN 'vendor'
+                WHEN d.uploaded_by_partner_id IS NOT NULL THEN 'partner'
+                ELSE 'franchisor'
+              END AS uploaded_by
        FROM franchise_project_documents d
        LEFT JOIN franchise_checklist_items fci ON fci.id = d.checklist_item_id
        WHERE d.project_id = $1 AND d.deleted_at IS NULL
        ORDER BY d.created_at DESC`,
       [id]
     );
+    // Attach view_url — resolve gdrive: prefix to a Drive URL
+    const docsWithUrl = docs.rows.map((d: any) => {
+      let view_url: string | null = null;
+      const stored: string = d.drive_file_id || '';
+      if (stored.startsWith('gdrive:')) view_url = `https://drive.google.com/file/d/${stored.replace('gdrive:', '')}/view`;
+      else if (stored.startsWith('http')) view_url = stored;
+      return { ...d, view_url, drive_file_id: undefined };
+    });
 
     const comments = await pool.query(
       `SELECT c.*, u.name AS user_name, fp2.name AS partner_name
@@ -316,7 +331,7 @@ router.get('/projects/:id', async (req: Request, res: Response) => {
       [id]
     );
 
-    return res.json({ ...proj.rows[0], checklist: items.rows, documents: docs.rows, comments: comments.rows });
+    return res.json({ ...proj.rows[0], checklist: items.rows, documents: docsWithUrl, comments: comments.rows });
   } catch (err) { console.error('[franchise/projects/:id GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 

@@ -210,7 +210,7 @@ router.patch('/checklist/:itemId', async (req: Request, res: Response) => {
   } catch (err) { console.error('[vendor/checklist PATCH]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
-// ── GET /documents/:docId/download — serve the file ──────────────────────────
+// ── GET /documents/:docId/download — redirect to Drive or serve local file ────
 router.get('/documents/:docId/download', async (req: Request, res: Response) => {
   try {
     const vendorId = getVendorId(req);
@@ -223,10 +223,20 @@ router.get('/documents/:docId/download', async (req: Request, res: Response) => 
     );
     if (doc.rows.length === 0) return res.status(404).json({ error: 'Document not found' });
 
-    const UPLOAD_BASE = process.env.UPLOAD_DIR || './uploads';
-    const filePath = path.join(UPLOAD_BASE, doc.rows[0].drive_file_id);
-    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found on server' });
+    const stored: string = doc.rows[0].drive_file_id || '';
 
+    // Google Drive — redirect to Drive view URL
+    if (stored.startsWith('gdrive:')) {
+      const fileId = stored.replace('gdrive:', '');
+      return res.redirect(`https://drive.google.com/file/d/${fileId}/view`);
+    }
+    // Legacy full https URL (old Supabase path or direct Drive URL)
+    if (stored.startsWith('http')) return res.redirect(stored);
+
+    // Local disk fallback
+    const UPLOAD_BASE = process.env.UPLOAD_DIR || './uploads';
+    const filePath = path.join(UPLOAD_BASE, stored);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found on server' });
     res.setHeader('Content-Type', doc.rows[0].mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${doc.rows[0].file_name}"`);
     return res.sendFile(path.resolve(filePath));
