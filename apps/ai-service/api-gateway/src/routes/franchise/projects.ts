@@ -597,4 +597,36 @@ router.post('/projects/:projectId/checklist/:itemId/progress', async (req: Reque
   }
 });
 
+// ── GET /activity-since?since=ISO_DATE — recent activity across all projects ──
+// Used for the "since last login" popup on the franchise admin dashboard.
+router.get('/activity-since', async (req: Request, res: Response) => {
+  try {
+    const franchiseId = getFranchiseId(req);
+    if (!franchiseId) return res.status(400).json({ error: 'franchise_id required' });
+
+    const since = req.query.since as string;
+
+    const r = await pool.query(
+      `SELECT a.id, a.project_id, a.action, a.entity_type, a.details, a.created_at,
+              fp.name AS project_name,
+              u.name AS actor_user_name,
+              v.name AS actor_vendor_name
+       FROM franchise_project_activity a
+       JOIN franchise_projects fp ON fp.id = a.project_id AND fp.franchise_id = $1 AND fp.deleted_at IS NULL
+       LEFT JOIN users u ON u.id = a.actor_user_id
+       LEFT JOIN franchise_vendors v ON v.id = a.actor_vendor_id
+       WHERE ${since ? 'a.created_at > $2' : 'TRUE'}
+         AND a.action IN ('ACTION_COMPLETED','TASK_STATUS_UPDATED','DOCUMENT_UPLOADED',
+                          'AGREEMENT_SIGNED','MEETING_RECORDED','FRANCHISOR_APPROVED','CHANGES_REQUESTED')
+       ORDER BY a.created_at DESC
+       LIMIT 50`,
+      since ? [franchiseId, since] : [franchiseId]
+    );
+    return res.json(r.rows);
+  } catch (err) {
+    console.error('[activity-since]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;

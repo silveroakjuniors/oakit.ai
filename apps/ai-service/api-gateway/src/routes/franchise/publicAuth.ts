@@ -169,7 +169,7 @@ router.post('/vendors/login', loginThrottle, async (req: Request, res: Response)
     if (!email || !password) return res.status(400).json({ error: 'email and password required' });
 
     const row = await pool.query(
-      `SELECT id, franchise_id, name, email, password_hash, is_active, company_name, category
+      `SELECT id, franchise_id, name, email, password_hash, is_active, company_name, category, last_login_at
        FROM franchise_vendors WHERE email=$1`,
       [email.trim().toLowerCase()]
     );
@@ -178,6 +178,11 @@ router.post('/vendors/login', loginThrottle, async (req: Request, res: Response)
     }
     const valid = await bcrypt.compare(password, row.rows[0].password_hash);
     if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const previousLogin = row.rows[0].last_login_at || null;
+
+    // Record this login time (non-blocking)
+    pool.query(`UPDATE franchise_vendors SET last_login_at=now() WHERE id=$1`, [row.rows[0].id]).catch(() => {});
 
     const { signToken } = await import('../../lib/jwt');
     const token = signToken({
@@ -196,6 +201,7 @@ router.post('/vendors/login', loginThrottle, async (req: Request, res: Response)
       company_name: row.rows[0].company_name,
       category: row.rows[0].category,
       role: 'vendor',
+      last_login_at: previousLogin,
     });
   } catch (err) { console.error('[vendor login]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });

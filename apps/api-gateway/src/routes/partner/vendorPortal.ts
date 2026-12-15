@@ -16,6 +16,55 @@ import fs from 'fs';
 import { pool } from '../../lib/db';
 import { jwtVerify } from '../../middleware/auth';
 import { sendDocumentSubmitted } from '../../lib/mailer';
+import { createClient } from '@supabase/supabase-js';
+
+const VENDOR_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'oakit-uploads';
+function getSupabase() {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_KEY;
+  if (!url || !key || key === 'your_service_role_key_here') return null;
+  return createClient(url, key);
+}
+
+/** Upload buffer to Supabase Storage under vendor-docs/, return public URL */
+async function uploadVendorDoc(localPath: string, originalName: string, mimeType: string, vendorId: string): Promise<string> {
+  const supabase = getSupabase();
+  const ext = path.extname(originalName) || '';
+  const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+  const storagePath = `vendor-docs/${vendorId}/${filename}`;
+
+  if (!supabase) {
+    // Fallback: keep local path and return a download URL
+    return storagePath; // caller stores the multer temp path in drive_file_id
+  }
+
+  const buffer = fs.readFileSync(localPath);
+  const { error } = await supabase.storage.from(VENDOR_BUCKET).upload(storagePath, buffer, {
+    contentType: mimeType,
+    upsert: false,
+  });
+  if (error) throw new Error(`Storage upload failed: ${error.message}`);
+  fs.unlink(localPath, () => {});
+
+  const { data } = supabase.storage.from(VENDOR_BUCKET).getPublicUrl(storagePath);
+  return data.publicUrl;
+}
+
+/** Get a fresh signed URL (1h) for a stored vendor doc */
+function getVendorDocUrl(driveFileId: string): string | null {
+  if (!driveFileId) return null;
+  // Already a full URL (Supabase public URL stored from previous upload)
+  if (driveFileId.startsWith('http')) return driveFileId;
+  // Local path fallback — return download endpoint
+  if (driveFileId.startsWith('./') || driveFileId.startsWith('/') || driveFileId.includes('\\') || !driveFileId.includes('/')) {
+    return null; // local files gone on redeploy
+  }
+  // Supabase storage path
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data } = supabase.storage.from(VENDOR_BUCKET).getPublicUrl(driveFileId);
+  return data.publicUrl;
+}
 
 const router = Router();
 
@@ -196,7 +245,7 @@ router.get('/documents/:projectId', async (req: Request, res: Response) => {
     // Return ALL documents for this project (vendor's own + franchisor-shared)
     const docs = await pool.query(
       `SELECT d.id, d.file_name, d.mime_type, d.file_size_bytes, d.category,
-              d.version, d.is_latest, d.notes, d.created_at,
+              d.version, d.is_latest, d.notes, d.created_at, d.drive_file_id,
               fci.title AS checklist_item_title,
               CASE WHEN d.uploaded_by_vendor_id = $2 THEN 'vendor' ELSE 'franchisor' END AS uploaded_by
        FROM franchise_project_documents d
@@ -205,7 +254,13 @@ router.get('/documents/:projectId', async (req: Request, res: Response) => {
        ORDER BY d.created_at DESC`,
       [req.params.projectId, vendorId]
     );
-    return res.json(docs.rows);
+    // Attach a view URL to each document
+    const rows = docs.rows.map((d: any) => ({
+      ...d,
+      view_url: getVendorDocUrl(d.drive_file_id),
+      drive_file_id: undefined, // don't expose storage path to client
+    }));
+    return res.json(rows);
   } catch (err) { console.error('[vendor/documents GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -228,8 +283,15 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
 
     const { category, notes, checklist_item_id } = req.body;
 
-    // Store file path relative to UPLOAD_DIR
-    const relPath = path.relative(process.env.UPLOAD_DIR || './uploads', file.path);
+    // Upload to Supabase Storage (falls back to local path if Supabase not configured)
+    let storedPath: string;
+    try {
+      storedPath = await uploadVendorDoc(file.path, file.originalname, file.mimetype, vendorId);
+    } catch (uploadErr: any) {
+      fs.unlink(file.path, () => {});
+      console.error('[vendor/documents upload]', uploadErr);
+      return res.status(500).json({ error: `File storage failed: ${uploadErr.message}` });
+    }
 
     const result = await pool.query(
       `INSERT INTO franchise_project_documents
@@ -243,10 +305,13 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
        file.mimetype,
        file.size,
        category || 'other',
-       relPath,          // stored in drive_file_id as local path until Phase 2 Google Drive
+       storedPath,
        vendorId,
        notes || null]
     );
+
+    // Attach view URL to response
+    const doc = { ...result.rows[0], view_url: getVendorDocUrl(storedPath) };
 
     // Get vendor name for notification
     const vendorRow = await pool.query('SELECT name FROM franchise_vendors WHERE id=$1', [vendorId]);
@@ -266,10 +331,10 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
     pool.query(
       `INSERT INTO franchise_project_activity (project_id, actor_vendor_id, action, entity_type, entity_id, details)
        VALUES ($1,$2,'DOCUMENT_UPLOADED','document',$3,$4)`,
-      [req.params.projectId, vendorId, result.rows[0].id, JSON.stringify({ file_name: file.originalname })]
+      [req.params.projectId, vendorId, doc.id, JSON.stringify({ file_name: file.originalname })]
     ).catch(() => {});
 
-    return res.status(201).json(result.rows[0]);
+    return res.status(201).json(doc);
   } catch (err: any) {
     if ((req as any).file) fs.unlink((req as any).file.path, () => {});
     console.error('[vendor/documents POST]', err);

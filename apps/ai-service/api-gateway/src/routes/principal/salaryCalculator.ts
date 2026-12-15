@@ -11,17 +11,20 @@ router.get('/staff', async (req: Request, res: Response) => {
   try {
     const { school_id } = req.user!;
     const result = await pool.query(
-      `SELECT u.id AS user_id, u.name AS staff_name, r.name AS role,
+      `SELECT u.id AS user_id, u.name AS staff_name,
+              COALESCE(u.role, r.name, 'staff') AS role,
               ssc.gross_salary
        FROM users u
-       JOIN roles r ON r.id = u.role_id
+       LEFT JOIN roles r ON r.id = u.role_id
        LEFT JOIN LATERAL (
          SELECT gross_salary FROM staff_salary_config
          WHERE school_id = $1 AND user_id = u.id
          ORDER BY effective_from DESC LIMIT 1
        ) ssc ON true
-       WHERE u.school_id = $1 AND u.is_active = true
-         AND r.name NOT IN ('parent', 'student', 'super_admin', 'franchise_admin')
+       WHERE u.school_id = $1
+         AND u.is_active = true
+         AND LOWER(COALESCE(u.role, r.name, 'staff')) NOT IN
+             ('parent', 'student', 'super_admin', 'franchise_admin', 'admin')
        ORDER BY u.name`,
       [school_id]
     );
