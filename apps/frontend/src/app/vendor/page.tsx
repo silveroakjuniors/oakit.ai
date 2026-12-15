@@ -17,7 +17,7 @@ interface ChecklistItem {
 interface VendorDoc {
   id: string; file_name: string; mime_type: string; file_size_bytes: number;
   category: string; notes: string; created_at: string; checklist_item_title: string | null;
-  uploaded_by: 'vendor' | 'franchisor';
+  uploaded_by: 'vendor' | 'franchisor'; view_url: string | null;
 }
 interface ProgressEntry {
   id: string; comment: string; by_name: string; by_role: string;
@@ -1090,7 +1090,7 @@ export default function VendorDashboard() {
                                 {doc.checklist_item_title && <span className="text-[10px] text-gray-400 truncate max-w-[120px]">{doc.checklist_item_title}</span>}
                               </div>
                             </div>
-                            <a href={`${API}/api/v1/vendor/documents/${doc.id}/download`}
+                            <a href={doc.view_url || `${API}/api/v1/vendor/documents/${doc.id}/download`}
                               target="_blank" rel="noopener noreferrer"
                               className="text-[10px] px-2.5 py-1.5 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700 shrink-0">
                               View
@@ -1121,6 +1121,13 @@ export default function VendorDashboard() {
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <span className="text-[10px] text-gray-400">{formatDate(doc.created_at)}</span>
+                              {doc.view_url && (
+                                <a href={doc.view_url} target="_blank" rel="noopener noreferrer"
+                                  className="text-[10px] px-2.5 py-1.5 rounded-lg font-semibold text-white shrink-0"
+                                  style={{ background: '#1B4332' }}>
+                                  View
+                                </a>
+                              )}
                               <button onClick={() => deleteDoc(doc.id)} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
