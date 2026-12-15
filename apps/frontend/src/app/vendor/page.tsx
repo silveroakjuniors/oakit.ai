@@ -132,6 +132,29 @@ export default function VendorDashboard() {
   const [resetPwDone, setResetPwDone] = useState(false);
   const [resetPwError, setResetPwError] = useState('');
 
+  // ── Notifications panel + toast ───────────────────────────────────────────
+  const [notifs, setNotifs] = useState<ActivityItem[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [showNotifs, setShowNotifs] = useState(false);
+  const [toast, setToast] = useState<ActivityItem | null>(null);
+  const [notifDetails, setNotifDetails] = useState<ActivityItem | null>(null);
+  const lastSeenRef = useRef<string | null>(null);
+
+  function openNotifs() {
+    setShowNotifs(v => !v);
+    setUnread(0);
+  }
+
+  function notifTitle(n: ActivityItem): string {
+    try { const d = JSON.parse(n.details || '{}'); return d.title || d.file_name || n.entity_type || ''; } catch { return ''; }
+  }
+
+  function viewNotifDetails(n: ActivityItem) {
+    setNotifDetails(n);
+    setShowNotifs(false);
+    setToast(null);
+  }
+
   // Brief tab
   const [briefHtml, setBriefHtml] = useState('');
   const [briefLoading, setBriefLoading] = useState(false);
