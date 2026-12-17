@@ -1,17 +1,13 @@
 -- Migration 150: Transportation Management System
 -- Adds all tables needed for the Oakit Transportation module.
 -- All tables are school-scoped (school_id FK).
--- No existing tables are modified except adding 'driver' to users.role CHECK.
+--
+-- NOTE: The 'driver' role is used in application logic (roleGuard middleware).
+-- We do NOT modify the users.role CHECK constraint here because existing rows
+-- contain roles (franchise_admin, super_admin, Accountant, Center Head) that
+-- vary per deployment. The driver role is enforced at the API layer, not by DB CHECK.
 
--- ── 1. Extend users role to support drivers ──────────────────────────────────
-ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-ALTER TABLE users ADD CONSTRAINT users_role_check
-  CHECK (role IN (
-    'admin', 'teacher', 'class teacher', 'supporting teacher',
-    'principal', 'parent', 'student', 'staff', 'driver'
-  ));
-
--- ── 2. Transport vendors (school-level operators) ─────────────────────────────
+-- ── 1. Transport vendors (school-level operators) (school-level operators) ─────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_vendors (
   id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id       UUID        NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -32,7 +28,7 @@ CREATE TABLE IF NOT EXISTS transport_vendors (
 );
 CREATE INDEX IF NOT EXISTS idx_transport_vendors_school ON transport_vendors(school_id);
 
--- ── 3. Vehicles / fleet ───────────────────────────────────────────────────────
+-- ── 2. Vehicles / fleet ───────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_vehicles (
   id                    UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id             UUID    NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -59,7 +55,7 @@ CREATE TABLE IF NOT EXISTS transport_vehicles (
 CREATE INDEX IF NOT EXISTS idx_transport_vehicles_school   ON transport_vehicles(school_id);
 CREATE INDEX IF NOT EXISTS idx_transport_vehicles_vendor   ON transport_vehicles(vendor_id);
 
--- ── 4. Drivers ────────────────────────────────────────────────────────────────
+-- ── 3. Drivers ────────────────────────────────────────────────────────────────
 -- driver_user_id references users.id (the driver's login account, role='driver')
 CREATE TABLE IF NOT EXISTS transport_drivers (
   id               UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -80,7 +76,7 @@ CREATE TABLE IF NOT EXISTS transport_drivers (
 CREATE INDEX IF NOT EXISTS idx_transport_drivers_school ON transport_drivers(school_id);
 CREATE INDEX IF NOT EXISTS idx_transport_drivers_user   ON transport_drivers(driver_user_id);
 
--- ── 5. Routes ─────────────────────────────────────────────────────────────────
+-- ── 4. Routes ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_routes (
   id                        UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id                 UUID    NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -104,7 +100,7 @@ CREATE TABLE IF NOT EXISTS transport_routes (
 CREATE INDEX IF NOT EXISTS idx_transport_routes_school  ON transport_routes(school_id);
 CREATE INDEX IF NOT EXISTS idx_transport_routes_vehicle ON transport_routes(vehicle_id);
 
--- ── 6. Route stops ────────────────────────────────────────────────────────────
+-- ── 5. Route stops ────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_route_stops (
   id                    UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
   route_id              UUID    NOT NULL REFERENCES transport_routes(id) ON DELETE CASCADE,
@@ -121,7 +117,7 @@ CREATE TABLE IF NOT EXISTS transport_route_stops (
 );
 CREATE INDEX IF NOT EXISTS idx_transport_stops_route ON transport_route_stops(route_id);
 
--- ── 7. Parent pickup/drop location requests ───────────────────────────────────
+-- ── 6. Parent pickup/drop location requests ───────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_parent_locations (
   id                   UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id            UUID  NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -149,7 +145,7 @@ CREATE INDEX IF NOT EXISTS idx_transport_locations_school   ON transport_parent_
 CREATE INDEX IF NOT EXISTS idx_transport_locations_student  ON transport_parent_locations(student_id);
 CREATE INDEX IF NOT EXISTS idx_transport_locations_status   ON transport_parent_locations(school_id, status);
 
--- ── 8. Student transport assignments (the enrolment record) ───────────────────
+-- ── 7. Student transport assignments (the enrolment record) ───────────────────
 CREATE TABLE IF NOT EXISTS transport_student_assignments (
   id                   UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id            UUID  NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -182,7 +178,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_transport_assign_unique
   ON transport_student_assignments(school_id, student_id, academic_year, service_type)
   WHERE status IN ('active', 'approved', 'pending');
 
--- ── 9. Trips ──────────────────────────────────────────────────────────────────
+-- ── 8. Trips ──────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_trips (
   id                 UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id          UUID  NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -207,7 +203,7 @@ CREATE INDEX IF NOT EXISTS idx_transport_trips_school  ON transport_trips(school
 CREATE INDEX IF NOT EXISTS idx_transport_trips_driver  ON transport_trips(driver_id, trip_date);
 CREATE INDEX IF NOT EXISTS idx_transport_trips_vehicle ON transport_trips(vehicle_id, trip_date);
 
--- ── 10. Student boarding/drop events (immutable audit log) ───────────────────
+-- ── 9. Student boarding/drop events (immutable audit log) ───────────────────
 CREATE TABLE IF NOT EXISTS transport_attendance_events (
   id             UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
   trip_id        UUID  NOT NULL REFERENCES transport_trips(id) ON DELETE CASCADE,
@@ -227,7 +223,7 @@ CREATE TABLE IF NOT EXISTS transport_attendance_events (
 CREATE INDEX IF NOT EXISTS idx_transport_events_trip    ON transport_attendance_events(trip_id);
 CREATE INDEX IF NOT EXISTS idx_transport_events_student ON transport_attendance_events(student_id, trip_id);
 
--- ── 11. Live vehicle location (upserted — one row per vehicle) ────────────────
+-- ── 10. Live vehicle location (upserted — one row per vehicle) ────────────────
 CREATE TABLE IF NOT EXISTS transport_vehicle_locations (
   vehicle_id    UUID        PRIMARY KEY REFERENCES transport_vehicles(id) ON DELETE CASCADE,
   school_id     UUID        NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -242,7 +238,7 @@ CREATE TABLE IF NOT EXISTS transport_vehicle_locations (
   received_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ── 12. GPS history (retained 30 days) ───────────────────────────────────────
+-- ── 11. GPS history (retained 30 days) ───────────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_gps_history (
   id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
   vehicle_id  UUID        NOT NULL REFERENCES transport_vehicles(id) ON DELETE CASCADE,
@@ -261,7 +257,7 @@ CREATE INDEX IF NOT EXISTS idx_transport_gps_vehicle_time
 CREATE INDEX IF NOT EXISTS idx_transport_gps_trip
   ON transport_gps_history(trip_id, recorded_at DESC);
 
--- ── 13. Trip email reports ────────────────────────────────────────────────────
+-- ── 12. Trip email reports ────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_email_reports (
   id            UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
   trip_id       UUID  NOT NULL REFERENCES transport_trips(id) ON DELETE CASCADE,
@@ -277,7 +273,7 @@ CREATE TABLE IF NOT EXISTS transport_email_reports (
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ── 14. Incidents ─────────────────────────────────────────────────────────────
+-- ── 13. Incidents ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS transport_incidents (
   id            UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
   trip_id       UUID  REFERENCES transport_trips(id) ON DELETE SET NULL,

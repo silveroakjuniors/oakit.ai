@@ -42,6 +42,7 @@ import {
   FileSpreadsheet,
   ChevronDown,
   ChevronRight,
+  Bus,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -108,6 +109,17 @@ const navItems: NavItem[] = [
   { href: '/admin/social-media',     label: 'Social Media',     icon: Share2,          group: 'communication' },
   { href: '/admin/whatsapp',         label: 'WhatsApp',         icon: MessageSquare,   group: 'communication' },
   { href: '/admin/email-config',     label: 'Email Settings',   icon: Mail,            group: 'communication' },
+  // Transportation
+  { href: '/admin/transport',           label: 'Dashboard',        icon: LayoutDashboard, group: 'transport' },
+  { href: '/admin/transport/enrolments',label: 'Enrolments',       icon: Users,           group: 'transport' },
+  { href: '/admin/transport/locations', label: 'Location Requests',icon: Search,          group: 'transport' },
+  { href: '/admin/transport/routes',    label: 'Routes & Stops',   icon: Compass,         group: 'transport' },
+  { href: '/admin/transport/vehicles',  label: 'Vehicles',         icon: Bus,             group: 'transport' },
+  { href: '/admin/transport/drivers',   label: 'Drivers',          icon: GraduationCap,   group: 'transport' },
+  { href: '/admin/transport/vendors',   label: 'Vendors',          icon: Briefcase,       group: 'transport' },
+  { href: '/admin/transport/live',      label: 'Live Tracking',    icon: TrendingUp,      group: 'transport' },
+  { href: '/admin/transport/trips',     label: 'Trips',            icon: ClipboardList,   group: 'transport' },
+  { href: '/admin/transport/reports',   label: 'Reports',          icon: FileSpreadsheet, group: 'transport' },
 ];
 
 const NAV_GROUPS = [
@@ -117,6 +129,7 @@ const NAV_GROUPS = [
   { key: 'communication', label: 'Communication' },
 
   { key: 'finance',      label: 'Finance' },
+  { key: 'transport',    label: 'Transportation' },
   { key: 'insights', label: 'Insights' },
   { key: 'system',   label: 'System' },
 ];

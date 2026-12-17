@@ -29,11 +29,15 @@ export default function VendorsPage() {
   async function save() {
     setSaving(true); setError('');
     try {
+      if (form.phone && form.phone.replace(/\D/g,'').length !== 10) {
+        setError('Phone number must be exactly 10 digits'); setSaving(false); return;
+      }
+      const payload = { ...form, phone: form.phone ? form.phone.replace(/\D/g,'') : null };
       if (editing) {
-        const v = await apiPatch<Vendor>(`/api/v1/admin/transport/vendors/${editing.id}`, form, token);
+        const v = await apiPatch<Vendor>(`/api/v1/admin/transport/vendors/${editing.id}`, payload, token);
         setVendors(vs => vs.map(x => x.id === v.id ? v : x));
       } else {
-        const v = await apiPost<Vendor>('/api/v1/admin/transport/vendors', form, token);
+        const v = await apiPost<Vendor>('/api/v1/admin/transport/vendors', payload, token);
         setVendors(vs => [v, ...vs]);
       }
       setShowForm(false); setEditing(null); setForm({ vendor_type: 'operator' });
