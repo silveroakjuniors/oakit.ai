@@ -84,12 +84,18 @@ router.post('/today', async (req: Request, res: Response) => {
     if (!Array.isArray(records)) return res.status(400).json({ error: 'records array is required' });
 
     // ── Validate against school calendar ──
-    const calRow = await pool.query(
-      `SELECT sc.working_days, sc.start_date, sc.end_date, sc.holidays, sc.academic_year
-       FROM school_calendar sc
-       WHERE sc.school_id = $1 AND sc.start_date <= $2 AND sc.end_date >= $2 LIMIT 1`,
-      [school_id, today]
-    );
+    const [calRow, classRow] = await Promise.all([
+      pool.query(
+        `SELECT sc.working_days, sc.start_date, sc.end_date, sc.holidays, sc.academic_year
+         FROM school_calendar sc
+         WHERE sc.school_id = $1 AND sc.start_date <= $2 AND sc.end_date >= $2 LIMIT 1`,
+        [school_id, today]
+      ),
+      pool.query(
+        'SELECT day_start_time FROM classes WHERE id = (SELECT class_id FROM sections WHERE id = $1) LIMIT 1',
+        [section_id]
+      ),
+    ]);
 
     if (calRow.rows.length > 0) {
       const cal = calRow.rows[0];
@@ -160,11 +166,7 @@ router.post('/today', async (req: Request, res: Response) => {
       }
     }
 
-    // Check late marking warning
-    const classRow = await pool.query(
-      'SELECT day_start_time FROM classes WHERE id = (SELECT class_id FROM sections WHERE id = $1) LIMIT 1',
-      [section_id]
-    );
+    // Check late marking warning (classRow fetched above in Promise.all)
     const startTime = classRow.rows[0]?.day_start_time || '09:30:00';
     const [sh, sm] = startTime.split(':').map(Number);
     const schoolStartMinutes = sh * 60 + sm;
@@ -174,24 +176,27 @@ router.post('/today', async (req: Request, res: Response) => {
       ? `Attendance marked ${minutesLate} minutes after school start. Please mark attendance at the beginning of class.`
       : null;
 
-    // Upsert attendance records
+    // ── Bulk upsert attendance records (one round-trip for the whole class) ──
     // Rule: once a student is marked present, they cannot be moved back to absent.
-    // Only absent → present transitions are allowed after initial submission.
-    for (const rec of records) {
-      const { student_id, status } = rec;
-      if (!student_id || !['present', 'absent'].includes(status)) continue;
+    // The CASE in the DO UPDATE enforces this at the DB level.
+    const validRecords = records.filter(
+      (rec: any) => rec.student_id && ['present', 'absent'].includes(rec.status)
+    );
+    if (validRecords.length > 0) {
+      const studentIds: string[] = validRecords.map((r: any) => r.student_id);
+      const statuses: string[]   = validRecords.map((r: any) => r.status);
       await pool.query(
         `INSERT INTO attendance_records
            (school_id, section_id, student_id, teacher_id, attend_date, status, submitted_at, first_submitted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now(), now())
+         SELECT $1, $2, u.student_id, $4, $5, u.status, now(), now()
+         FROM unnest($3::uuid[], $6::text[]) AS u(student_id, status)
          ON CONFLICT (section_id, student_id, attend_date) DO UPDATE
            SET status = CASE
-                 -- Never move present → absent once submitted
                  WHEN attendance_records.status = 'present' THEN 'present'
                  ELSE EXCLUDED.status
                END,
                submitted_at = now()`,
-        [school_id, section_id, student_id, user_id, today, status]
+        [school_id, section_id, studentIds, user_id, today, statuses]
       );
     }
 
