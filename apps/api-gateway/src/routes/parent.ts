@@ -1335,10 +1335,10 @@ router.get('/whatsapp-optin-status', async (req: Request, res: Response) => {
       ),
       pool.query(
         `SELECT whatsapp_opt_in, whatsapp_opt_in_at, whatsapp_phone, mobile
-         FROM parent_users WHERE user_id=$1`,
+         FROM parent_users WHERE id=$1`,
         [user_id],
       ),
-      pool.query(`SELECT mobile FROM parent_users WHERE user_id=$1`, [user_id]),
+      pool.query(`SELECT mobile FROM parent_users WHERE id=$1`, [user_id]),
     ]);
 
     if (!waRow.rows[0]) return res.json({ enabled: false });

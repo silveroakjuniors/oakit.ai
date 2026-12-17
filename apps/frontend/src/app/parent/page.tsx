@@ -4398,6 +4398,30 @@ function SettingsTab({ token, emergencyContacts, notificationPrefs, calendarEven
 // ── TransportTab ──────────────────────────────────────────────────────────────
 // Rendered inline inside the parent portal when the child has an active
 // transport assignment. Conditionally shown — invisible to non-transport parents.
+
+// Lazy-loaded Leaflet map (client-only — avoids SSR issues)
+import dynamic from 'next/dynamic';
+const LocationPickerMap = dynamic(
+  () => import('@/components/transport/LocationPicker'),
+  { ssr: false, loading: () => <div className="w-full h-64 rounded-xl bg-gray-100 animate-pulse flex items-center justify-center text-xs text-gray-400">Loading map...</div> }
+);
+
+function ParentLocationPicker({ onSubmit, saving, onCancel }: {
+  onSubmit: (lat: number, lng: number, address: string, landmark: string) => void;
+  saving: boolean;
+  onCancel: () => void;
+}) {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-xs font-semibold text-gray-700">Tap on the map to drop your pickup pin</p>
+        <button onClick={onCancel} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+      </div>
+      <LocationPickerMap onSubmit={onSubmit} saving={saving} />
+    </div>
+  );
+}
+
 function TransportTab({ assignments, tracking, locations, token, onTrackingUpdate, onLocationsUpdate }: {
   assignments: any[];
   tracking: Record<string, any>;
@@ -4434,16 +4458,20 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
     return () => clearInterval(iv);
   }, [assignments.length]);
 
-  async function submitLocation(studentId: string) {
-    if (!pickLat || !pickLng) return;
+  async function submitLocation(studentId: string, lat?: number, lng?: number, addr?: string, lmark?: string) {
+    const useLat = lat ?? pickLat;
+    const useLng = lng ?? pickLng;
+    const useAddr = addr ?? pickAddress;
+    const useLmark = lmark ?? landmark;
+    if (!useLat || !useLng) return;
     setSavingLocation(true);
     try {
       const r = await fetch(`${API_BASE}/api/v1/parent/transport/location`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          student_id: studentId, latitude: pickLat, longitude: pickLng,
-          formatted_address: pickAddress, landmark, location_type: 'both',
+          student_id: studentId, latitude: useLat, longitude: useLng,
+          formatted_address: useAddr, landmark: useLmark, location_type: 'both',
         }),
       });
       if (r.ok) {
@@ -4455,15 +4483,8 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
   }
 
   function pickFromBrowser(studentId: string) {
-    if (!navigator.geolocation) { alert('Location not available on this device'); return; }
-    navigator.geolocation.getCurrentPosition(pos => {
-      setPickLat(pos.coords.latitude);
-      setPickLng(pos.coords.longitude);
-      // Reverse geocode using Nominatim (free, no key)
-      fetch(`https://nominatim.openstreetmap.org/reverse?lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&format=json`)
-        .then(r => r.json()).then(d => setPickAddress(d.display_name || '')).catch(() => {});
-      setLocationView(studentId);
-    }, () => alert('Could not get your location. Please allow location access.'));
+    // Open the map view — center will auto-detect from browser GPS
+    setLocationView(studentId);
   }
 
   const statusColor: Record<string, string> = {
@@ -4574,26 +4595,17 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
               </div>
             )}
 
-            {/* Set pickup location */}
+            {/* Set/update pickup location */}
             <div className="px-5 py-3 border-t border-gray-100">
               {locationView === a.student_id ? (
-                <div className="space-y-3">
-                  {pickLat && (
-                    <div className="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 text-xs text-blue-800">
-                      <p className="font-semibold">Selected location</p>
-                      <p className="text-[10px] mt-0.5 truncate">{pickAddress || `${pickLat.toFixed(5)}, ${pickLng?.toFixed(5)}`}</p>
-                    </div>
-                  )}
-                  <input type="text" value={landmark} onChange={e => setLandmark(e.target.value)}
-                    placeholder="Landmark (optional — e.g. Near Apollo Pharmacy)"
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm" />
-                  <div className="flex gap-2">
-                    <button onClick={() => setLocationView(null)} className="flex-1 py-2 rounded-xl border border-gray-200 text-xs text-gray-600">Cancel</button>
-                    <button onClick={() => submitLocation(a.student_id)} disabled={savingLocation || !pickLat}
-                      className="flex-1 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50" style={{ background: '#1B4332' }}>
-                      {savingLocation ? 'Submitting...' : 'Submit for approval'}
-                    </button>
-                  </div>
+                <div className="pt-2">
+                  <ParentLocationPicker
+                    onSubmit={(lat, lng, address, lmark) => {
+                      submitLocation(a.student_id, lat, lng, address, lmark);
+                    }}
+                    saving={savingLocation}
+                    onCancel={() => setLocationView(null)}
+                  />
                 </div>
               ) : (
                 <button onClick={() => pickFromBrowser(a.student_id)}
