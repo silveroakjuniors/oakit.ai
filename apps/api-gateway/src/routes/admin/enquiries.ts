@@ -170,6 +170,76 @@ router.get('/', async (req, res) => {
   }
 });
 
+// ── GET /api/v1/admin/enquiries/academic-years — available year options ───────
+// Returns the current year, next year, and any configured academic_years for the school.
+router.get('/academic-years', async (req, res) => {
+  try {
+    const schoolId = req.user!.school_id;
+    // Get configured academic years
+    const rows = await pool.query(
+      `SELECT label, is_current, start_date, end_date FROM academic_years
+       WHERE school_id = $1 ORDER BY start_date DESC`,
+      [schoolId]
+    );
+    // Always generate at least current + next 2 years as options even if not configured
+    const now = new Date();
+    const yr = now.getFullYear();
+    const mo = now.getMonth() + 1; // 1-12
+    // Academic year label: "YYYY-(YY+1)" where year starts in June
+    function label(y: number) { return `${y}-${String(y + 1).slice(-2)}`; }
+    const currentCalYear = mo >= 6 ? yr : yr - 1;
+    const generated = [
+      { label: label(currentCalYear - 1), is_current: false },
+      { label: label(currentCalYear),     is_current: true  },
+      { label: label(currentCalYear + 1), is_current: false },
+    ];
+    // Merge configured + generated, dedupe by label, configured rows win for is_current
+    const configuredLabels = new Set(rows.rows.map((r: any) => r.label));
+    const merged = [...rows.rows, ...generated.filter(g => !configuredLabels.has(g.label))];
+    merged.sort((a: any, b: any) => b.label.localeCompare(a.label));
+    // Suggest the "default" year for a new enquiry (next year if Nov-Dec, else current)
+    const defaultYear = mo >= 11 ? label(currentCalYear + 1) : label(currentCalYear);
+    return res.json({ years: merged, default: defaultYear });
+  } catch (err) {
+    console.error('[admin enquiries GET /academic-years]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── GET /api/v1/admin/enquiries/fee-check?class_id=&academic_year= ───────────
+// Called by the convert wizard to tell admin if fees are set up for the target year.
+router.get('/fee-check', async (req, res) => {
+  try {
+    const schoolId = req.user!.school_id;
+    const { class_id, academic_year } = req.query as { class_id?: string; academic_year?: string };
+    if (!class_id) return res.status(400).json({ error: 'class_id is required' });
+    const q = await pool.query(
+      `SELECT fs.id, fs.name, fs.academic_year,
+              COUNT(fh.id)::int AS fee_head_count
+       FROM fee_structures fs
+       JOIN fee_heads fh ON fh.fee_structure_id = fs.id AND fh.deleted_at IS NULL
+       WHERE fs.school_id = $1 AND fs.class_id = $2 AND fs.is_active = true
+         ${academic_year ? `AND fs.academic_year = $3` : ''}
+       GROUP BY fs.id, fs.name, fs.academic_year
+       LIMIT 1`,
+      academic_year ? [schoolId, class_id, academic_year] : [schoolId, class_id]
+    );
+    const available = q.rows.length > 0;
+    return res.json({
+      available,
+      fee_structure: available ? q.rows[0] : null,
+      message: available
+        ? `Fee structure found for ${academic_year || 'this class'} (${q.rows[0].fee_head_count} fee heads).`
+        : academic_year
+          ? `No fee structure set up for ${academic_year} yet. The student will be admitted without fee assignment — you can assign fees later.`
+          : 'No fee structure set up for this class.',
+    });
+  } catch (err) {
+    console.error('[admin enquiries GET /fee-check]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ── GET /api/v1/admin/enquiries/check-phone ───────────────────────────────────
 // Called onBlur of the contact number field — returns any existing open enquiry
 // for that number so the form can warn before the user fills everything else in.
@@ -224,9 +294,10 @@ router.post('/', async (req, res) => {
   try {
     const schoolId = req.user!.school_id;
     const createdBy = req.user!.id;
-    const { student_name, parent_name, contact_number, email, class_of_interest, child_age, notes, send_email } = req.body as {
+    const { student_name, parent_name, contact_number, email, class_of_interest, child_age, notes, send_email, academic_year } = req.body as {
       student_name: string; parent_name: string; contact_number: string; email: string;
       class_of_interest?: string; child_age?: string; notes?: string; send_email?: boolean;
+      academic_year?: string;
     };
 
     if (!student_name?.trim()) return res.status(400).json({ error: "Child's name is required" });
@@ -247,12 +318,13 @@ router.post('/', async (req, res) => {
     const result = await pool.query(
       `INSERT INTO enquiries
          (school_id, student_name, parent_name, contact_number, email,
-          class_of_interest, child_age, notes, status, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9)
+          class_of_interest, child_age, notes, academic_year, status, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'open', $10)
        RETURNING *`,
       [schoolId, student_name.trim(), parent_name.trim(), cleaned,
        email.trim().toLowerCase(), class_of_interest?.trim() || null,
-       child_age?.trim() || null, notes?.trim() || null, createdBy]
+       child_age?.trim() || null, notes?.trim() || null,
+       academic_year?.trim() || null, createdBy]
     );
 
     const enquiry = result.rows[0];
@@ -287,7 +359,9 @@ router.put('/:id', async (req, res) => {
   try {
     const schoolId = req.user!.school_id;
     const { id } = req.params;
-    const { status, notes } = req.body as { status?: string; notes?: string };
+    const { status, notes, converted_student_id, academic_year } = req.body as {
+      status?: string; notes?: string; converted_student_id?: string; academic_year?: string;
+    };
     const existing = await pool.query(
       `SELECT id FROM enquiries WHERE id = $1 AND school_id = $2`, [id, schoolId]
     );
@@ -298,6 +372,8 @@ router.put('/:id', async (req, res) => {
     let idx = 1;
     if (status && ['open', 'converted', 'closed'].includes(status)) { updates.push(`status = $${idx++}`); values.push(status); }
     if (notes !== undefined) { updates.push(`notes = $${idx++}`); values.push(notes); }
+    if (converted_student_id) { updates.push(`converted_student_id = $${idx++}`); values.push(converted_student_id); }
+    if (academic_year !== undefined) { updates.push(`academic_year = $${idx++}`); values.push(academic_year || null); }
     if (updates.length === 0) return res.status(400).json({ error: 'Nothing to update' });
 
     values.push(id, schoolId);

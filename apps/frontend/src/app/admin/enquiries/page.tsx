@@ -18,6 +18,7 @@ interface Enquiry {
   status: 'open' | 'converted' | 'closed';
   notes?: string;
   email_sent_at?: string;
+  academic_year?: string;
   created_at: string;
 }
 
@@ -36,11 +37,13 @@ interface AddEnquiryForm {
   class_of_interest: string;
   child_age: string;
   notes: string;
+  academic_year: string;
 }
 
 const EMPTY_FORM: AddEnquiryForm = {
   student_name: '', parent_name: '', contact_number: '',
   email: '', class_of_interest: '', child_age: '', notes: '',
+  academic_year: '',
 };
 
 /* ── Email Preview Modal ───────────────────────────────────────────────────── */
@@ -181,6 +184,17 @@ function AddEnquiryModal({
   const [emailSent, setEmailSent] = useState(false);
   const [dupWarning, setDupWarning] = useState<{ student_name: string; status: string; created_at: string } | null>(null);
   const [dupChecking, setDupChecking] = useState(false);
+  const [academicYears, setAcademicYears] = useState<{ label: string; is_current: boolean }[]>([]);
+
+  // Load academic year options and set smart default
+  useEffect(() => {
+    apiGet<{ years: { label: string; is_current: boolean }[]; default: string }>(
+      '/api/v1/admin/enquiries/academic-years', token
+    ).then(d => {
+      setAcademicYears(d.years);
+      setForm(f => ({ ...f, academic_year: f.academic_year || d.default || '' }));
+    }).catch(() => {});
+  }, [token]);
 
   function set(field: keyof AddEnquiryForm, value: string) {
     setForm(f => ({ ...f, [field]: value }));
@@ -235,6 +249,7 @@ function AddEnquiryModal({
         class_of_interest: form.class_of_interest.trim(),
         child_age:         form.child_age.trim(),
         notes:             form.notes.trim(),
+        academic_year:     form.academic_year.trim() || null,
         send_email:        sendEmail,
       };
       const result = await apiPost<{ email_sent: boolean }>('/api/v1/admin/enquiries', payload, token);
@@ -320,6 +335,26 @@ function AddEnquiryModal({
                     placeholder="e.g. Nursery, KG1, Grade 1"
                     className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-medium text-gray-600 block mb-1">
+                    Academic Year <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={form.academic_year}
+                    onChange={e => set('academic_year', e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white"
+                  >
+                    <option value="">Select year...</option>
+                    {academicYears.map(y => (
+                      <option key={y.label} value={y.label}>
+                        {y.label}{y.is_current ? ' (current)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Which academic year is this admission for? In Nov–Dec, most enquiries are for the next year.
+                  </p>
                 </div>
               </div>
             </div>
@@ -452,33 +487,73 @@ function ConvertWizard({ enquiry, onClose, onConverted }: {
 }) {
   const [step, setStep] = useState(1);
   const [classes, setClasses] = useState<Class[]>([]);
+  const [academicYears, setAcademicYears] = useState<{ label: string; is_current: boolean }[]>([]);
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedSectionId, setSelectedSectionId] = useState('');
+  const [selectedYear, setSelectedYear] = useState('');
+  const [admissionDate, setAdmissionDate] = useState('');
+  const [feeCheck, setFeeCheck] = useState<{ available: boolean; message: string } | null>(null);
+  const [feeChecking, setFeeChecking] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [createdStudentId, setCreatedStudentId] = useState('');
   const token = getToken();
 
   const selectedClass = classes.find(c => c.id === selectedClassId);
+  const selectedSection = selectedClass?.sections.find(s => s.id === selectedSectionId);
 
   useEffect(() => {
     if (!token) return;
-    apiGet<Class[]>('/api/v1/admin/classes', token)
-      .then(setClasses)
-      .catch(() => setClasses([]));
+    Promise.all([
+      apiGet<Class[]>('/api/v1/admin/classes', token).catch(() => []),
+      apiGet<{ years: { label: string; is_current: boolean }[]; default: string }>(
+        '/api/v1/admin/enquiries/academic-years', token
+      ).catch(() => ({ years: [], default: '' })),
+    ]).then(([cls, yr]) => {
+      setClasses(cls as Class[]);
+      const { years, default: def } = yr as { years: { label: string; is_current: boolean }[]; default: string };
+      setAcademicYears(years);
+      // Pre-fill from enquiry if set, else use the smart default
+      setSelectedYear(enquiry.academic_year || def || '');
+    });
   }, [token]);
 
+  // Check fee availability whenever class + year both selected
+  useEffect(() => {
+    if (!selectedClassId || !selectedYear || !token) { setFeeCheck(null); return; }
+    setFeeChecking(true);
+    apiGet<{ available: boolean; message: string }>(
+      `/api/v1/admin/enquiries/fee-check?class_id=${selectedClassId}&academic_year=${encodeURIComponent(selectedYear)}`,
+      token
+    ).then(setFeeCheck).catch(() => setFeeCheck(null)).finally(() => setFeeChecking(false));
+  }, [selectedClassId, selectedYear]);
+
   async function handleConvert() {
-    if (!token || !selectedClassId || !selectedSectionId) return;
+    if (!token || !selectedClassId || !selectedSectionId || !selectedYear) return;
     setLoading(true); setError('');
     try {
-      await apiPost('/api/v1/admin/students', {
-        name: enquiry.student_name,
-        class_id: selectedClassId,
-        section_id: selectedSectionId,
-        father_name: enquiry.parent_name,
-        parent_contact: enquiry.contact_number,
+      // 1. Create student — includes academic_year and admission_date
+      const student = await apiPost<{ id: string; name: string; fee_available: boolean }>(
+        '/api/v1/admin/students',
+        {
+          name: enquiry.student_name,
+          class_id: selectedClassId,
+          section_id: selectedSectionId,
+          father_name: enquiry.parent_name,
+          parent_contact: enquiry.contact_number,
+          academic_year: selectedYear,
+          admission_date: admissionDate || null,
+        },
+        token
+      );
+      setCreatedStudentId(student.id);
+
+      // 2. Mark enquiry as converted and link the student record
+      await apiPut(`/api/v1/admin/enquiries/${enquiry.id}`, {
+        status: 'converted',
+        converted_student_id: student.id,
       }, token);
-      await apiPut(`/api/v1/admin/enquiries/${enquiry.id}`, { status: 'converted' }, token);
+
       setStep(3);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Conversion failed');
@@ -498,6 +573,7 @@ function ConvertWizard({ enquiry, onClose, onConverted }: {
           {step !== 3 && <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>}
         </div>
 
+        {/* Step progress */}
         <div className="px-5 pt-4 pb-2">
           <div className="flex items-center gap-2">
             {[1, 2, 3].map(s => (
@@ -505,48 +581,124 @@ function ConvertWizard({ enquiry, onClose, onConverted }: {
             ))}
           </div>
           <div className="flex justify-between text-xs text-gray-400 mt-1">
-            <span>Select Class</span><span>Confirm</span><span>Done</span>
+            <span>Year &amp; Class</span><span>Confirm</span><span>Done</span>
           </div>
         </div>
 
         <div className="px-5 py-4">
+
+          {/* ── STEP 1: Academic year + class + section ── */}
           {step === 1 && (
             <>
-              <p className="text-sm text-gray-600 mb-4">Select the class and section for this student.</p>
-              <div className="space-y-3">
+              <p className="text-sm text-gray-600 mb-4">Select the academic year and class for this student.</p>
+              <div className="space-y-4">
+
+                {/* Academic year */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Class *</label>
-                  <select value={selectedClassId} onChange={e => { setSelectedClassId(e.target.value); setSelectedSectionId(''); }}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white">
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Academic Year <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={selectedYear}
+                    onChange={e => setSelectedYear(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white"
+                  >
+                    <option value="">Select year...</option>
+                    {academicYears.map(y => (
+                      <option key={y.label} value={y.label}>
+                        {y.label}{y.is_current ? ' (current)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedYear && (
+                    <p className="text-xs text-gray-400 mt-1">
+                      Student will be enrolled for the <strong>{selectedYear}</strong> academic year.
+                    </p>
+                  )}
+                </div>
+
+                {/* Class */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Class <span className="text-red-500">*</span></label>
+                  <select
+                    value={selectedClassId}
+                    onChange={e => { setSelectedClassId(e.target.value); setSelectedSectionId(''); }}
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white"
+                  >
                     <option value="">Select class...</option>
                     {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
+
+                {/* Section */}
                 {selectedClass && (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Section *</label>
-                    <select value={selectedSectionId} onChange={e => setSelectedSectionId(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white">
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Section <span className="text-red-500">*</span></label>
+                    <select
+                      value={selectedSectionId}
+                      onChange={e => setSelectedSectionId(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white"
+                    >
                       <option value="">Select section...</option>
                       {selectedClass.sections.map(s => <option key={s.id} value={s.id}>Section {s.label}</option>)}
                     </select>
                   </div>
                 )}
+
+                {/* Admission date */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Admission Date (optional)</label>
+                  <input
+                    type="date"
+                    value={admissionDate}
+                    onChange={e => setAdmissionDate(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">Leave blank to use today's date.</p>
+                </div>
+
+                {/* Fee availability indicator */}
+                {selectedClassId && selectedYear && (
+                  <div className={`rounded-xl px-4 py-3 text-xs flex items-start gap-2 border ${
+                    feeChecking ? 'bg-gray-50 border-gray-200 text-gray-500' :
+                    feeCheck?.available ? 'bg-green-50 border-green-200 text-green-800' :
+                    'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}>
+                    {feeChecking ? (
+                      <Loader2 size={13} className="animate-spin mt-0.5 shrink-0" />
+                    ) : feeCheck?.available ? (
+                      <CheckCircle2 size={13} className="text-green-600 mt-0.5 shrink-0" />
+                    ) : (
+                      <AlertCircle size={13} className="text-amber-500 mt-0.5 shrink-0" />
+                    )}
+                    <span>{feeChecking ? 'Checking fee structure...' : feeCheck?.message}</span>
+                  </div>
+                )}
               </div>
+
               <div className="flex gap-2 mt-6">
                 <Button variant="secondary" onClick={onClose} className="flex-1">Cancel</Button>
-                <Button onClick={() => setStep(2)} disabled={!selectedClassId || !selectedSectionId} className="flex-1">Next</Button>
+                <Button
+                  onClick={() => setStep(2)}
+                  disabled={!selectedClassId || !selectedSectionId || !selectedYear}
+                  className="flex-1"
+                >
+                  Next
+                </Button>
               </div>
             </>
           )}
 
+          {/* ── STEP 2: Confirm ── */}
           {step === 2 && (
             <>
               <p className="text-sm text-gray-600 mb-4">Review the details before converting.</p>
               <div className="space-y-3 mb-4">
                 {[
                   { label: 'Student', value: `${enquiry.student_name}${enquiry.child_age ? ` · Age ${enquiry.child_age}` : ''}` },
-                  { label: 'Class', value: `${selectedClass?.name} · Section ${selectedClass?.sections.find(s => s.id === selectedSectionId)?.label}` },
+                  { label: 'Academic Year', value: selectedYear },
+                  { label: 'Class', value: `${selectedClass?.name} · Section ${selectedSection?.label}` },
+                  { label: 'Admission Date', value: admissionDate ? new Date(admissionDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Today' },
                   { label: 'Parent', value: `${enquiry.parent_name} · ${enquiry.contact_number}` },
                 ].map(({ label, value }) => (
                   <div key={label} className="p-3 rounded-xl bg-gray-50 border border-gray-100">
@@ -555,24 +707,53 @@ function ConvertWizard({ enquiry, onClose, onConverted }: {
                   </div>
                 ))}
               </div>
+
+              {/* Fee status */}
+              {feeCheck && (
+                <div className={`rounded-xl px-4 py-3 text-xs flex items-start gap-2 border mb-4 ${
+                  feeCheck.available
+                    ? 'bg-green-50 border-green-200 text-green-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}>
+                  {feeCheck.available
+                    ? <CheckCircle2 size={13} className="text-green-600 mt-0.5 shrink-0" />
+                    : <AlertCircle size={13} className="text-amber-500 mt-0.5 shrink-0" />}
+                  <span>{feeCheck.message}</span>
+                </div>
+              )}
+
               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 mb-4 text-xs text-blue-800">
                 Parent can log in with mobile: <strong>{enquiry.contact_number}</strong> as the initial password.
               </div>
-              {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 mb-4 text-xs text-red-600">{error}</div>}
+
+              {error && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 mb-4 text-xs text-red-600 flex items-start gap-2">
+                  <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                  {error}
+                </div>
+              )}
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={() => setStep(1)} className="flex-1">Back</Button>
-                <Button onClick={handleConvert} loading={loading} className="flex-1">Confirm & Convert</Button>
+                <Button onClick={handleConvert} loading={loading} className="flex-1">Confirm &amp; Convert</Button>
               </div>
             </>
           )}
 
+          {/* ── STEP 3: Done ── */}
           {step === 3 && (
             <div className="text-center py-6">
               <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
                 <CheckCircle2 size={30} className="text-emerald-600" />
               </div>
               <h3 className="text-lg font-bold text-gray-900 mb-2">Admission Confirmed!</h3>
-              <p className="text-sm text-gray-600 mb-1">{enquiry.student_name} has been admitted to {selectedClass?.name}.</p>
+              <p className="text-sm text-gray-600 mb-1">
+                {enquiry.student_name} has been admitted to {selectedClass?.name} for <strong>{selectedYear}</strong>.
+              </p>
+              {feeCheck && !feeCheck.available && (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2 mb-3">
+                  No fee structure was available for {selectedYear} — fees can be assigned from the student profile once set up.
+                </p>
+              )}
               <p className="text-xs text-gray-400 mb-6">Parent can log in with mobile: {enquiry.contact_number}</p>
               <Button onClick={() => { onConverted(); onClose(); }} className="w-full">Done</Button>
             </div>
@@ -693,6 +874,7 @@ export default function EnquiriesPage() {
                     {enq.email && <p className="sm:col-span-2"><span className="font-medium text-gray-500">Email:</span> {enq.email}</p>}
                     {enq.class_of_interest && <p><span className="font-medium text-gray-500">Class:</span> {enq.class_of_interest}</p>}
                     {enq.child_age && <p><span className="font-medium text-gray-500">Age:</span> {enq.child_age}</p>}
+                    {enq.academic_year && <p><span className="font-medium text-gray-500">Year:</span> {enq.academic_year}</p>}
                   </div>
                   {enq.notes && <p className="text-xs text-gray-400 mt-1.5 italic">{enq.notes}</p>}
                   <p className="text-xs text-gray-400 mt-2">

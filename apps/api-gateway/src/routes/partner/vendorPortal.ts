@@ -13,59 +13,60 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import axios from 'axios';
 import { pool } from '../../lib/db';
 import { jwtVerify } from '../../middleware/auth';
 import { sendDocumentSubmitted } from '../../lib/mailer';
-import { getFranchiseDrive, ensureProjectDocFolder, ensureSubfolder, uploadToFranchiseDrive } from '../../lib/franchiseDrive';
+import {
+  getFranchiseDrive,
+  ensureProjectDocFolder,
+  ensureSubfolder,
+  uploadToFranchiseDrive,
+} from '../../lib/franchiseDrive';
 
-/** Upload a vendor doc to the franchise's Google Drive.
- *  Folder structure: <franchise root> / Vendor_<vendorName> / <projectName> / Documents
- *  Falls back to local relative path when Drive is not configured.
- *  Returns { storedPath, webViewLink }
- */
-async function uploadVendorDocToDrive(opts: {
+// ── Upload to franchise Google Drive ─────────────────────────────────────────
+// Folder: <franchise root> / Vendor Docs / <VendorName> / <ProjectName> /
+// Returns gdrive:<fileId> for storage, or falls back to local relative path.
+async function uploadVendorDoc(opts: {
   franchiseId: string;
   vendorName: string;
   projectName: string;
   localPath: string;
   fileName: string;
   mimeType: string;
-}): Promise<{ storedPath: string; webViewLink: string | null }> {
+}): Promise<{ storedPath: string }> {
   const drive = await getFranchiseDrive(opts.franchiseId);
   if (drive) {
     try {
-      const vendorFolder = `Vendor_${opts.vendorName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-      const projectFolderId = await ensureProjectDocFolder(drive, vendorFolder, opts.projectName);
-      if (projectFolderId) {
-        const docsFolderId = await ensureSubfolder(drive, projectFolderId, 'Documents');
+      const vendorRootId = await ensureProjectDocFolder(drive, 'Vendor Docs', opts.vendorName);
+      if (vendorRootId) {
+        const projectFolderId = await ensureSubfolder(drive, vendorRootId, opts.projectName);
         const buffer = fs.readFileSync(opts.localPath);
-        const up = await uploadToFranchiseDrive(drive, docsFolderId, opts.fileName, opts.mimeType, buffer);
+        const up = await uploadToFranchiseDrive(
+          drive, projectFolderId, opts.fileName, opts.mimeType, buffer
+        );
         fs.unlink(opts.localPath, () => {});
-        if (up) {
-          return { storedPath: `gdrive:${up.driveFileId}`, webViewLink: up.webViewLink };
-        }
+        if (up) return { storedPath: `gdrive:${up.driveFileId}` };
       }
     } catch (err) {
-      console.error('[vendorPortal] Drive upload failed, falling back to local:', (err as any).message);
+      console.error('[vendorPortal] Drive upload failed, keeping local file:', (err as any).message);
     }
   }
-  // Fallback: local path
+  // Fallback: local relative path (no persistent view)
   const relPath = path.relative(process.env.UPLOAD_DIR || './uploads', opts.localPath);
-  return { storedPath: relPath, webViewLink: null };
+  return { storedPath: relPath };
 }
 
-/** Derive a view URL from whatever was stored in drive_file_id */
-function getVendorDocUrl(driveFileId: string): string | null {
-  if (!driveFileId) return null;
-  // Google Drive file ID stored with gdrive: prefix
-  if (driveFileId.startsWith('gdrive:')) {
-    const fileId = driveFileId.replace('gdrive:', '');
-    return `https://drive.google.com/file/d/${fileId}/view`;
-  }
-  // Legacy: full https URL stored directly (old Supabase path)
-  if (driveFileId.startsWith('http')) return driveFileId;
-  // Local path — file gone on redeploy
-  return null;
+// ── Token cache for franchise Drive credentials ───────────────────────────────
+const franchiseTokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+async function getFranchiseAccessToken(franchiseId: string): Promise<string | null> {
+  const cached = franchiseTokenCache.get(franchiseId);
+  if (cached && cached.expiresAt > Date.now()) return cached.token;
+  const drive = await getFranchiseDrive(franchiseId);
+  if (!drive) return null;
+  franchiseTokenCache.set(franchiseId, { token: drive.accessToken, expiresAt: Date.now() + 55 * 60 * 1000 });
+  return drive.accessToken;
 }
 
 const router = Router();
@@ -210,12 +211,16 @@ router.patch('/checklist/:itemId', async (req: Request, res: Response) => {
   } catch (err) { console.error('[vendor/checklist PATCH]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
-// ── GET /documents/:docId/download — redirect to Drive or serve local file ────
-router.get('/documents/:docId/download', async (req: Request, res: Response) => {
+// ── GET /documents/:docId/view — stream file from Drive through the API ────────
+// Called by the frontend with Authorization: Bearer <token>.
+// No raw Drive URL is ever sent to the browser.
+// Each vendor can only access their own project's docs (enforced by DB query).
+router.get('/documents/:docId/view', async (req: Request, res: Response) => {
   try {
     const vendorId = getVendorId(req);
     const doc = await pool.query(
-      `SELECT d.id, d.file_name, d.mime_type, d.drive_file_id
+      `SELECT d.id, d.file_name, d.mime_type, d.drive_file_id,
+              fp.franchise_id
        FROM franchise_project_documents d
        JOIN franchise_projects fp ON fp.id = d.project_id
        WHERE d.id = $1 AND fp.franchise_vendor_id = $2 AND d.deleted_at IS NULL`,
@@ -224,23 +229,99 @@ router.get('/documents/:docId/download', async (req: Request, res: Response) => 
     if (doc.rows.length === 0) return res.status(404).json({ error: 'Document not found' });
 
     const stored: string = doc.rows[0].drive_file_id || '';
+    const franchiseId: string = doc.rows[0].franchise_id;
+    const mimeType: string = doc.rows[0].mime_type || 'application/octet-stream';
+    const fileName: string = doc.rows[0].file_name;
 
-    // Google Drive — redirect to Drive view URL
+    // ── Google Drive — stream bytes through the API ───────────────────────────
     if (stored.startsWith('gdrive:')) {
       const fileId = stored.replace('gdrive:', '');
-      return res.redirect(`https://drive.google.com/file/d/${fileId}/view`);
+      const accessToken = await getFranchiseAccessToken(franchiseId);
+      if (!accessToken) return res.status(503).json({ error: 'Drive credentials not configured' });
+
+      const rangeHeader = req.headers['range'];
+      const driveHeaders: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
+      if (rangeHeader) driveHeaders['Range'] = rangeHeader;
+
+      const driveRes = await axios.get(
+        `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
+        { headers: driveHeaders, responseType: 'stream', validateStatus: (s) => s < 400, timeout: 60000 }
+      ).catch((err: any) => {
+        const s = err.response?.status;
+        if (s === 404) throw Object.assign(new Error('File not found in Drive'), { status: 404 });
+        if (s === 403) throw Object.assign(new Error('Drive access denied'), { status: 403 });
+        throw err;
+      });
+
+      const outHeaders: Record<string, string | number> = {
+        'Content-Type': mimeType,
+        'Content-Disposition': `inline; filename="${fileName}"`,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=3600',
+      };
+      if (driveRes.headers['content-range'])  outHeaders['Content-Range']  = driveRes.headers['content-range'];
+      if (driveRes.headers['content-length']) outHeaders['Content-Length'] = driveRes.headers['content-length'];
+
+      res.writeHead(driveRes.status, outHeaders);
+      driveRes.data.pipe(res);
+      driveRes.data.on('error', () => { if (!res.writableEnded) res.end(); });
+      return;
     }
-    // Legacy full https URL (old Supabase path or direct Drive URL)
+
+    // ── Legacy http URL (old uploads) — redirect ────────────────────────────
     if (stored.startsWith('http')) return res.redirect(stored);
 
-    // Local disk fallback
-    const UPLOAD_BASE = process.env.UPLOAD_DIR || './uploads';
-    const filePath = path.join(UPLOAD_BASE, stored);
+    // ── Local disk fallback ─────────────────────────────────────────────────
+    const filePath = path.join(process.env.UPLOAD_DIR || './uploads', stored);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'File not found — uploaded before persistent storage was configured' });
+    }
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+    return res.sendFile(path.resolve(filePath));
+  } catch (err: any) {
+    console.error('[vendor/documents/view]', err);
+    if (!res.headersSent) res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
+  }
+});
+
+// ── GET /documents/:docId/download — legacy alias, streams same as /view ──────
+router.get('/documents/:docId/download', async (req: Request, res: Response) => {
+  try {
+    const vendorId = getVendorId(req);
+    const doc = await pool.query(
+      `SELECT d.id, d.file_name, d.mime_type, d.drive_file_id, fp.franchise_id
+       FROM franchise_project_documents d
+       JOIN franchise_projects fp ON fp.id = d.project_id
+       WHERE d.id = $1 AND fp.franchise_vendor_id = $2 AND d.deleted_at IS NULL`,
+      [req.params.docId, vendorId]
+    );
+    if (doc.rows.length === 0) return res.status(404).json({ error: 'Document not found' });
+    const stored: string = doc.rows[0].drive_file_id || '';
+    if (stored.startsWith('gdrive:')) {
+      const fileId = stored.replace('gdrive:', '');
+      const accessToken = await getFranchiseAccessToken(doc.rows[0].franchise_id);
+      if (!accessToken) return res.status(503).json({ error: 'Drive not configured' });
+      const driveRes = await axios.get(
+        `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
+        { headers: { Authorization: `Bearer ${accessToken}` }, responseType: 'stream', validateStatus: (s) => s < 400, timeout: 60000 }
+      );
+      res.writeHead(driveRes.status, {
+        'Content-Type': doc.rows[0].mime_type || 'application/octet-stream',
+        'Content-Disposition': `inline; filename="${doc.rows[0].file_name}"`,
+        ...(driveRes.headers['content-length'] ? { 'Content-Length': driveRes.headers['content-length'] } : {}),
+      });
+      driveRes.data.pipe(res);
+      driveRes.data.on('error', () => { if (!res.writableEnded) res.end(); });
+      return;
+    }
+    if (stored.startsWith('http')) return res.redirect(stored);
+    const filePath = path.join(process.env.UPLOAD_DIR || './uploads', stored);
     if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found on server' });
     res.setHeader('Content-Type', doc.rows[0].mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${doc.rows[0].file_name}"`);
     return res.sendFile(path.resolve(filePath));
-  } catch (err) { console.error('[vendor/documents/download]', err); return res.status(500).json({ error: 'Internal server error' }); }
+  } catch (err: any) { console.error('[vendor/documents/download]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // ── GET /documents/:projectId ──────────────────────────────────────────────────
@@ -266,11 +347,11 @@ router.get('/documents/:projectId', async (req: Request, res: Response) => {
        ORDER BY d.created_at DESC`,
       [req.params.projectId, vendorId]
     );
-    // Attach a view URL to each document
+    // Attach null view_url — frontend fetches via /view endpoint with JWT
     const rows = docs.rows.map((d: any) => ({
       ...d,
-      view_url: getVendorDocUrl(d.drive_file_id),
-      drive_file_id: undefined, // don't expose storage path to client
+      view_url: null,
+      drive_file_id: undefined,
     }));
     return res.json(rows);
   } catch (err) { console.error('[vendor/documents GET]', err); return res.status(500).json({ error: 'Internal server error' }); }
@@ -295,15 +376,18 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
 
     const { category, notes, checklist_item_id } = req.body;
 
-    // Upload to Google Drive (falls back to local path if Drive not configured)
-    const vendorRow2 = await pool.query('SELECT name, franchise_id FROM franchise_vendors WHERE id=$1', [vendorId]);
-    const vendorName = vendorRow2.rows[0]?.name || 'Vendor';
-    const franchiseId = vendorRow2.rows[0]?.franchise_id || proj.rows[0]?.franchise_id;
+    // Get vendor details for Drive folder naming
+    const vendorMeta = await pool.query(
+      'SELECT name, franchise_id FROM franchise_vendors WHERE id=$1', [vendorId]
+    );
+    const vendorName = vendorMeta.rows[0]?.name || 'Vendor';
+    const franchiseId = vendorMeta.rows[0]?.franchise_id;
 
+    // Upload to franchise Google Drive under: Vendor Docs / <VendorName> / <ProjectName>
+    // The API streams the file back through /view — no raw Drive URL exposed
     let storedPath: string;
-    let webViewLink: string | null = null;
     try {
-      const up = await uploadVendorDocToDrive({
+      const up = await uploadVendorDoc({
         franchiseId,
         vendorName,
         projectName: proj.rows[0].name,
@@ -312,11 +396,10 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
         mimeType: file.mimetype,
       });
       storedPath = up.storedPath;
-      webViewLink = up.webViewLink;
     } catch (uploadErr: any) {
       fs.unlink(file.path, () => {});
       console.error('[vendor/documents upload]', uploadErr);
-      return res.status(500).json({ error: `File upload failed: ${uploadErr.message}` });
+      return res.status(500).json({ error: 'File upload failed: ' + uploadErr.message });
     }
 
     const result = await pool.query(
@@ -336,8 +419,8 @@ router.post('/documents/:projectId', upload.single('file'), async (req: Request,
        notes || null]
     );
 
-    const doc = { ...result.rows[0], view_url: webViewLink || getVendorDocUrl(storedPath) };
-
+    // view_url: null — frontend uses the /view endpoint with JWT auth
+    const doc = { ...result.rows[0], view_url: null };
     // Notify franchisor
     const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
     sendDocumentSubmitted({

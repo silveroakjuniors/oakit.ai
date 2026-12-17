@@ -481,6 +481,22 @@ export default function VendorDashboard() {
     finally { setBriefLoading(false); }
   }
 
+  // Fetch a vendor doc through the API (with JWT) and open it in a new tab.
+  // This avoids exposing Drive URLs or hitting the API endpoint directly from a link.
+  async function viewDoc(docId: string) {
+    try {
+      const r = await fetch(`${API}/api/v1/vendor/documents/${docId}/view`, {
+        headers: { Authorization: `Bearer ${token()}` },
+      });
+      if (!r.ok) { alert('Could not load document. Please try again.'); return; }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank');
+      // Revoke after 60s to free memory
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { alert('Could not load document.'); }
+  }
+
   async function deleteDoc(docId: string) {
     if (!activeProject) return;
     try {
@@ -1113,11 +1129,10 @@ export default function VendorDashboard() {
                                 {doc.checklist_item_title && <span className="text-[10px] text-gray-400 truncate max-w-[120px]">{doc.checklist_item_title}</span>}
                               </div>
                             </div>
-                            <a href={doc.view_url || `${API}/api/v1/vendor/documents/${doc.id}/download`}
-                              target="_blank" rel="noopener noreferrer"
+                            <button onClick={() => viewDoc(doc.id)}
                               className="text-[10px] px-2.5 py-1.5 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700 shrink-0">
                               View
-                            </a>
+                            </button>
                           </div>
                         ))}
                       </>
@@ -1144,13 +1159,11 @@ export default function VendorDashboard() {
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <span className="text-[10px] text-gray-400">{formatDate(doc.created_at)}</span>
-                              {doc.view_url && (
-                                <a href={doc.view_url} target="_blank" rel="noopener noreferrer"
-                                  className="text-[10px] px-2.5 py-1.5 rounded-lg font-semibold text-white shrink-0"
-                                  style={{ background: '#1B4332' }}>
-                                  View
-                                </a>
-                              )}
+                              <button onClick={() => viewDoc(doc.id)}
+                                className="text-[10px] px-2.5 py-1.5 rounded-lg font-semibold text-white shrink-0"
+                                style={{ background: '#1B4332' }}>
+                                View
+                              </button>
                               <button onClick={() => deleteDoc(doc.id)} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
