@@ -1,44 +1,16 @@
 'use client';
-import { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+/**
+ * LiveMap — Google Maps based live vehicle tracking map.
+ * Shows all active vehicles as custom bus markers.
+ * Stale vehicles (>2 min since last update) shown in amber.
+ */
+import { useEffect, useCallback, useRef } from 'react';
+import { GoogleMap, Marker, InfoWindow, useJsApiLoader } from '@react-google-maps/api';
+import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 
-// Fix default marker icons for Next.js
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl:       'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl:     'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
-
-const busIcon = new L.DivIcon({
-  html: `<div style="background:#1B4332;width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.3);">
-    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="white" strokeWidth="2">
-      <rect x="1" y="3" width="22" height="16" rx="2" ry="2"/>
-      <line x1="1" y1="9" x2="23" y2="9"/>
-      <line x1="8" y1="21" x2="8" y2="19"/>
-      <line x1="16" y1="21" x2="16" y2="19"/>
-    </svg>
-  </div>`,
-  className: '',
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
-  popupAnchor: [0, -16],
-});
-
-const staleIcon = new L.DivIcon({
-  html: `<div style="background:#d97706;width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.3);">
-    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="white" strokeWidth="2">
-      <rect x="1" y="3" width="22" height="16" rx="2" ry="2"/>
-      <line x1="1" y1="9" x2="23" y2="9"/>
-    </svg>
-  </div>`,
-  className: '',
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
-  popupAnchor: [0, -16],
-});
+const mapContainerStyle = { width: '100%', height: '100%' };
+const defaultCenter    = { lat: 12.9716, lng: 77.5946 }; // Bengaluru
 
 interface Vehicle {
   vehicle_id: string; registration_number: string; driver_name: string;
@@ -46,14 +18,20 @@ interface Vehicle {
   route_name?: string; trip_status?: string; seconds_since_update: number;
 }
 
-function FitBounds({ vehicles }: { vehicles: Vehicle[] }) {
-  const map = useMap();
-  useEffect(() => {
-    if (!vehicles.length) return;
-    const bounds = L.latLngBounds(vehicles.map(v => [v.latitude, v.longitude]));
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
-  }, [vehicles.length]);
-  return null;
+function busIcon(stale: boolean) {
+  return {
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+        <rect x="2" y="2" width="32" height="32" rx="8" fill="${stale ? '#d97706' : '#1B4332'}" stroke="white" stroke-width="2"/>
+        <rect x="7" y="11" width="22" height="14" rx="2" fill="none" stroke="white" stroke-width="1.8"/>
+        <line x1="7" y1="17" x2="29" y2="17" stroke="white" stroke-width="1.5"/>
+        <circle cx="11" cy="27" r="2" fill="white"/>
+        <circle cx="25" cy="27" r="2" fill="white"/>
+      </svg>
+    `)}`,
+    scaledSize: { width: 36, height: 36, equals: () => false } as any,
+    anchor: { x: 18, y: 18 } as any,
+  };
 }
 
 export default function LiveMap({ vehicles, selected, onSelect }: {
@@ -61,40 +39,74 @@ export default function LiveMap({ vehicles, selected, onSelect }: {
   selected: string | null;
   onSelect: (id: string | null) => void;
 }) {
-  const defaultCenter: [number, number] = vehicles.length
-    ? [vehicles[0].latitude, vehicles[0].longitude]
-    : [12.9716, 77.5946]; // Bengaluru default
+  const { isLoaded } = useJsApiLoader({
+    googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY || '',
+  });
+
+  const mapRef = useRef<google.maps.Map | null>(null);
+  const [openInfo, setOpenInfo] = useState<string | null>(null);
+
+  const onLoad = useCallback((map: google.maps.Map) => { mapRef.current = map; }, []);
+
+  // Fit all vehicles in view when list changes
+  useEffect(() => {
+    if (!mapRef.current || !vehicles.length) return;
+    const bounds = new google.maps.LatLngBounds();
+    vehicles.forEach(v => bounds.extend({ lat: v.latitude, lng: v.longitude }));
+    if (!bounds.isEmpty()) mapRef.current.fitBounds(bounds, 60);
+  }, [vehicles.length]);
+
+  // Pan to selected vehicle
+  useEffect(() => {
+    if (!mapRef.current || !selected) return;
+    const v = vehicles.find(x => x.vehicle_id === selected);
+    if (v) { mapRef.current.panTo({ lat: v.latitude, lng: v.longitude }); setOpenInfo(selected); }
+  }, [selected]);
+
+  if (!isLoaded) return (
+    <div className="flex items-center justify-center h-full gap-2 text-gray-400">
+      <Loader2 size={16} className="animate-spin" /> Loading map...
+    </div>
+  );
 
   return (
-    <MapContainer center={defaultCenter} zoom={13} style={{ width: '100%', height: '100%' }}>
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-      <FitBounds vehicles={vehicles} />
-      {vehicles.map(v => (
-        <Marker
-          key={v.vehicle_id}
-          position={[v.latitude, v.longitude]}
-          icon={v.seconds_since_update > 120 ? staleIcon : busIcon}
-          eventHandlers={{ click: () => onSelect(v.vehicle_id) }}
-        >
-          <Popup>
-            <div style={{ minWidth: 160, fontSize: 12 }}>
-              <strong>{v.registration_number}</strong><br />
-              {v.driver_name && <span>Driver: {v.driver_name}<br /></span>}
-              {v.route_name  && <span>Route: {v.route_name}<br /></span>}
-              {v.trip_status && <span>Status: {v.trip_status.replace('_',' ')}<br /></span>}
-              {v.speed !== undefined && v.speed > 0 && <span>Speed: {v.speed} km/h<br /></span>}
-              <span style={{ color: v.seconds_since_update > 120 ? '#d97706' : '#16a34a' }}>
-                {v.seconds_since_update > 120
-                  ? `Stale — ${Math.floor(v.seconds_since_update / 60)}m ago`
-                  : `Updated ${v.seconds_since_update}s ago`}
-              </span>
-            </div>
-          </Popup>
-        </Marker>
-      ))}
-    </MapContainer>
+    <GoogleMap
+      mapContainerStyle={mapContainerStyle}
+      center={vehicles.length ? { lat: vehicles[0].latitude, lng: vehicles[0].longitude } : defaultCenter}
+      zoom={13}
+      onLoad={onLoad}
+      onClick={() => { setOpenInfo(null); onSelect(null); }}
+      options={{ streetViewControl: false, mapTypeControl: false, fullscreenControl: false }}
+    >
+      {vehicles.map(v => {
+        const stale = v.seconds_since_update > 120;
+        const pos   = { lat: v.latitude, lng: v.longitude };
+        return (
+          <Marker
+            key={v.vehicle_id}
+            position={pos}
+            icon={busIcon(stale)}
+            onClick={() => { onSelect(v.vehicle_id); setOpenInfo(v.vehicle_id); }}
+          >
+            {openInfo === v.vehicle_id && (
+              <InfoWindow position={pos} onCloseClick={() => setOpenInfo(null)}>
+                <div style={{ fontSize: 12, minWidth: 150 }}>
+                  <strong>{v.registration_number}</strong><br />
+                  {v.driver_name && <span>Driver: {v.driver_name}<br /></span>}
+                  {v.route_name  && <span>Route: {v.route_name}<br /></span>}
+                  {v.trip_status && <span>Status: {v.trip_status.replace(/_/g,' ')}<br /></span>}
+                  {v.speed !== undefined && v.speed > 0 && <span>Speed: {v.speed} km/h<br /></span>}
+                  <span style={{ color: stale ? '#d97706' : '#16a34a' }}>
+                    {stale
+                      ? `Stale — ${Math.floor(v.seconds_since_update / 60)}m ago`
+                      : `Updated ${v.seconds_since_update}s ago`}
+                  </span>
+                </div>
+              </InfoWindow>
+            )}
+          </Marker>
+        );
+      })}
+    </GoogleMap>
   );
 }
