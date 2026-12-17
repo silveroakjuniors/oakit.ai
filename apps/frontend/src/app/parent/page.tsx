@@ -10,7 +10,7 @@ import {
  ClipboardList, CreditCard, FileBarChart, Star, ArrowRight, Heart, Download,
  X, Paperclip, Sun, Hand, Moon, Camera, Image as ImageIcon, Globe,
  Umbrella, Pencil, Activity, Megaphone, PartyPopper, FileText, GraduationCap,
- FileSpreadsheet
+ FileSpreadsheet, Bus, MapPin
 } from 'lucide-react';
 import { API_BASE, apiGet, apiPost, apiDelete, apiPut } from '@/lib/api';
 import { getToken, getRole, clearToken, signOut } from '@/lib/auth';
@@ -204,7 +204,7 @@ interface ChildComparison {
  trend: 'up' | 'down' | 'stable';
 }
 
-type Tab = 'home' | 'calendar' | 'progress' | 'milestones' | 'assignments' | 'messages' | 'notifications' | 'fees' | 'reports' | 'settings' | 'chat' | 'insights';
+type Tab = 'home' | 'calendar' | 'progress' | 'milestones' | 'assignments' | 'messages' | 'notifications' | 'fees' | 'reports' | 'settings' | 'chat' | 'insights' | 'transport';
 
 const TABS: { id: Tab; Icon: React.ElementType; label: string }[] = [
  { id: 'home', Icon: Home, label: 'Home' },
@@ -334,6 +334,11 @@ export default function ParentPage() {
  supportedLanguages: ['en', 'hi', 'te', 'ta', 'kn', 'ml', 'gu', 'bn', 'mr', 'pa']
  });
 
+ // Transport state — only loaded when child has an active assignment
+ const [transportAssignments, setTransportAssignments] = useState<any[]>([]);
+ const [transportTracking, setTransportTracking] = useState<Record<string, any>>({});
+ const [transportLocations, setTransportLocations] = useState<any[]>([]);
+
  // t() helper used directly in ParentPage (can't use useTranslation here  we ARE the provider)
  const t = (key: string, defaultText?: string) => {
  if (!translationSettings.enabled || translationSettings.targetLanguage === 'en') return defaultText || key;
@@ -432,6 +437,11 @@ export default function ParentPage() {
  setNotifications(notifs);
  apiGet<Announcement[]>('/api/v1/parent/announcements', token).then(setAnnouncements).catch(() => {});
  apiGet<ParentMessage[]>('/api/v1/parent/messages', token).then(setMessageThreads).catch(() => {});
+ // Load transport assignments (silently — tab only shows if enrolled)
+ apiGet<any[]>('/api/v1/parent/transport', token).then(data => {
+   const active = Array.isArray(data) ? data.filter((a: any) => a.status === 'active' || a.route_name) : [];
+   setTransportAssignments(active);
+ }).catch(() => {});
  // Fetch school instagram handle (public settings endpoint)
  apiGet<{ instagram_handle?: string }>('/api/v1/public/school-info', token)
  .then(info => { if (info?.instagram_handle) setSchoolInstagram(info.instagram_handle); })
@@ -996,6 +1006,7 @@ export default function ParentPage() {
  {tab === 'settings' && <SettingsTab token={token} emergencyContacts={emergencyContacts} notificationPrefs={notificationPrefs} calendarEvents={calendarEvents} calendarSyncEnabled={calendarSyncEnabled} assistantReminders={assistantReminders} translationSettings={translationSettings} onEmergencyContactsChange={setEmergencyContacts} onNotificationPrefsChange={setNotificationPrefs} onCalendarSyncChange={saveCalendarSync} onAssistantRemindersChange={saveAssistantReminders} onTranslationSettingsChange={setTranslationSettings} translationEnabled={schoolTranslationEnabled} />}
  {tab === 'chat' && <ChatTab msgs={chatMsgs} input={chatInput} loading={chatLoading} onInput={setChatInput} onSend={sendChat} endRef={chatEndRef} childName={activeChild?.name.split(' ')[0] ?? 'your child'} onClose={() => setTab('home')} />}
  {tab === 'insights' && <InsightsTab insights={parentInsights} comparisons={childComparisons} activeChild={activeChild} token={token} />}
+ {tab === 'transport' && <TransportTab assignments={transportAssignments} tracking={transportTracking} locations={transportLocations} token={token} onTrackingUpdate={setTransportTracking} onLocationsUpdate={setTransportLocations} />}
  </div>
  )}
  </div>
@@ -1038,6 +1049,20 @@ export default function ParentPage() {
  </button>
  );
  })}
+ {/* Transport tab — only visible when child is enrolled */}
+ {transportAssignments.length > 0 && (() => {
+ const active = tab === 'transport';
+ return (
+ <button onClick={() => setTab('transport')}
+ className="flex-1 flex flex-col items-center py-2 gap-0.5 relative transition-transform hover:-translate-y-0.5 active:scale-95">
+ <span className={`text-lg leading-none ${active ? 'scale-110' : ''} transition-transform`}>
+ <Bus size={20} className={active ? 'text-emerald-600' : 'text-gray-400'} />
+ </span>
+ <span className={`text-[9px] font-semibold ${active ? 'text-emerald-600' : 'text-gray-400'}`}>Transport</span>
+ {active && <span className="absolute top-0 left-1/2 -translate-x-1/2 w-5 h-0.5 rounded-full bg-emerald-500" />}
+ </button>
+ );
+ })()}
  </nav>
  </div>
  </TranslationContext.Provider>
@@ -4359,3 +4384,217 @@ function SettingsTab({ token, emergencyContacts, notificationPrefs, calendarEven
 
 
 
+
+// ── TransportTab ──────────────────────────────────────────────────────────────
+// Rendered inline inside the parent portal when the child has an active
+// transport assignment. Conditionally shown — invisible to non-transport parents.
+function TransportTab({ assignments, tracking, locations, token, onTrackingUpdate, onLocationsUpdate }: {
+  assignments: any[];
+  tracking: Record<string, any>;
+  locations: any[];
+  token: string;
+  onTrackingUpdate: (t: Record<string, any>) => void;
+  onLocationsUpdate: (l: any[]) => void;
+}) {
+  const [locationView, setLocationView] = useState<string | null>(null);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [locationSaved, setLocationSaved] = useState(false);
+  const [pickLat, setPickLat] = useState<number | null>(null);
+  const [pickLng, setPickLng] = useState<number | null>(null);
+  const [pickAddress, setPickAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
+
+  async function loadTracking(studentId: string) {
+    try {
+      const r = await fetch(`${API_BASE}/api/v1/parent/transport/tracking?student_id=${studentId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (r.ok) {
+        const d = await r.json();
+        onTrackingUpdate({ ...tracking, [studentId]: d });
+      }
+    } catch { /* non-critical */ }
+  }
+
+  useEffect(() => {
+    assignments.forEach(a => loadTracking(a.student_id));
+    const iv = setInterval(() => {
+      assignments.forEach(a => loadTracking(a.student_id));
+    }, 20000);
+    return () => clearInterval(iv);
+  }, [assignments.length]);
+
+  async function submitLocation(studentId: string) {
+    if (!pickLat || !pickLng) return;
+    setSavingLocation(true);
+    try {
+      const r = await fetch(`${API_BASE}/api/v1/parent/transport/location`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          student_id: studentId, latitude: pickLat, longitude: pickLng,
+          formatted_address: pickAddress, landmark, location_type: 'both',
+        }),
+      });
+      if (r.ok) {
+        setLocationSaved(true);
+        setLocationView(null);
+        setPickLat(null); setPickLng(null); setPickAddress(''); setLandmark('');
+      }
+    } catch { /* non-critical */ } finally { setSavingLocation(false); }
+  }
+
+  function pickFromBrowser(studentId: string) {
+    if (!navigator.geolocation) { alert('Location not available on this device'); return; }
+    navigator.geolocation.getCurrentPosition(pos => {
+      setPickLat(pos.coords.latitude);
+      setPickLng(pos.coords.longitude);
+      // Reverse geocode using Nominatim (free, no key)
+      fetch(`https://nominatim.openstreetmap.org/reverse?lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&format=json`)
+        .then(r => r.json()).then(d => setPickAddress(d.display_name || '')).catch(() => {});
+      setLocationView(studentId);
+    }, () => alert('Could not get your location. Please allow location access.'));
+  }
+
+  const statusColor: Record<string, string> = {
+    boarded:    'bg-green-50 text-green-700 border-green-200',
+    dropped:    'bg-blue-50 text-blue-700 border-blue-200',
+    absent:     'bg-red-50 text-red-600 border-red-200',
+    in_progress:'bg-green-50 text-green-700 border-green-200',
+    completed:  'bg-gray-100 text-gray-500 border-gray-200',
+  };
+
+  return (
+    <div className="space-y-4 pb-20">
+      <div>
+        <h2 className="text-lg font-bold text-gray-900">Transportation</h2>
+        <p className="text-xs text-gray-400 mt-0.5">Your child's bus status</p>
+      </div>
+
+      {locationSaved && (
+        <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3 text-sm text-green-700 flex items-center gap-2">
+          <CheckCircle2 size={14} /> Location submitted — school will review and approve it
+        </div>
+      )}
+
+      {assignments.length === 0 && (
+        <div className="text-center py-12 bg-white rounded-2xl border border-gray-100">
+          <Bus size={32} className="text-gray-200 mx-auto mb-3" />
+          <p className="text-sm text-gray-400">No active transport assignment.</p>
+          <p className="text-xs text-gray-300 mt-1">Contact the school to enrol your child in transportation.</p>
+        </div>
+      )}
+
+      {assignments.map((a: any) => {
+        const tr = tracking[a.student_id];
+        const studentStatus = tr?.student_status?.event_type;
+        const loc = tr?.location;
+        const stale = tr?.stale !== false && (!loc || (loc.seconds_since_update > 120));
+
+        return (
+          <div key={a.student_id} className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+            {/* Child + vehicle info */}
+            <div className="px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: '#1B433218' }}>
+                  <Bus size={18} style={{ color: '#1B4332' }} />
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-bold text-gray-900">{a.student_name}</p>
+                  <p className="text-xs text-gray-400">{a.vehicle_reg || '—'} · {a.driver_name || '—'}</p>
+                </div>
+                {studentStatus && (
+                  <span className={`text-[10px] px-2.5 py-1 rounded-full border font-semibold ${statusColor[studentStatus] || 'bg-gray-100 text-gray-500 border-gray-200'}`}>
+                    {studentStatus === 'boarded' ? 'On the bus' : studentStatus === 'dropped' ? 'Dropped' : studentStatus === 'absent' ? 'Absent' : studentStatus}
+                  </span>
+                )}
+              </div>
+
+              {/* Route / stop info */}
+              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                {a.route_name && (
+                  <div className="bg-gray-50 rounded-xl px-3 py-2">
+                    <p className="text-gray-400 text-[10px]">Route</p>
+                    <p className="font-semibold text-gray-800">{a.route_name}</p>
+                  </div>
+                )}
+                {a.pickup_stop && (
+                  <div className="bg-gray-50 rounded-xl px-3 py-2">
+                    <p className="text-gray-400 text-[10px]">Pickup stop</p>
+                    <p className="font-semibold text-gray-800">{a.pickup_stop}</p>
+                  </div>
+                )}
+                {a.scheduled_pickup_time && (
+                  <div className="bg-gray-50 rounded-xl px-3 py-2">
+                    <p className="text-gray-400 text-[10px]">Scheduled pickup</p>
+                    <p className="font-semibold text-gray-800">{a.scheduled_pickup_time}</p>
+                  </div>
+                )}
+                {a.driver_phone && (
+                  <div className="bg-gray-50 rounded-xl px-3 py-2">
+                    <p className="text-gray-400 text-[10px]">Driver phone</p>
+                    <p className="font-semibold text-gray-800">{a.driver_phone}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Live location */}
+            {loc && (
+              <div className={`px-5 py-3 border-t border-gray-100 flex items-center justify-between ${stale ? 'bg-amber-50' : 'bg-green-50'}`}>
+                <div className="flex items-center gap-2">
+                  <div className={`w-2 h-2 rounded-full ${stale ? 'bg-amber-400' : 'bg-green-500 animate-pulse'}`} />
+                  <span className="text-xs font-medium text-gray-700">
+                    {stale ? `Last seen ${Math.floor(loc.seconds_since_update / 60)}m ago` : 'Live location'}
+                  </span>
+                  {loc.speed > 0 && <span className="text-[10px] text-gray-400">{loc.speed} km/h</span>}
+                </div>
+                <a
+                  href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=16`}
+                  target="_blank" rel="noopener noreferrer"
+                  className="text-xs font-semibold text-blue-600 hover:underline"
+                >
+                  View on map
+                </a>
+              </div>
+            )}
+            {!loc && a.status === 'active' && (
+              <div className="px-5 py-3 border-t border-gray-100 bg-gray-50">
+                <p className="text-xs text-gray-400">Bus location not available yet — trip may not have started.</p>
+              </div>
+            )}
+
+            {/* Set pickup location */}
+            <div className="px-5 py-3 border-t border-gray-100">
+              {locationView === a.student_id ? (
+                <div className="space-y-3">
+                  {pickLat && (
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 text-xs text-blue-800">
+                      <p className="font-semibold">Selected location</p>
+                      <p className="text-[10px] mt-0.5 truncate">{pickAddress || `${pickLat.toFixed(5)}, ${pickLng?.toFixed(5)}`}</p>
+                    </div>
+                  )}
+                  <input type="text" value={landmark} onChange={e => setLandmark(e.target.value)}
+                    placeholder="Landmark (optional — e.g. Near Apollo Pharmacy)"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm" />
+                  <div className="flex gap-2">
+                    <button onClick={() => setLocationView(null)} className="flex-1 py-2 rounded-xl border border-gray-200 text-xs text-gray-600">Cancel</button>
+                    <button onClick={() => submitLocation(a.student_id)} disabled={savingLocation || !pickLat}
+                      className="flex-1 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50" style={{ background: '#1B4332' }}>
+                      {savingLocation ? 'Submitting...' : 'Submit for approval'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button onClick={() => pickFromBrowser(a.student_id)}
+                  className="flex items-center gap-2 text-xs font-semibold text-green-700 hover:text-green-900">
+                  <MapPin size={13} /> Update my pickup location
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
