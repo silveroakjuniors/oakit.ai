@@ -868,6 +868,16 @@ export default function ParentPage() {
  </button>
  );
  })}
+ {/* Transport tab — only when child is enrolled */}
+ {transportAssignments.length > 0 && (
+ <button onClick={() => setTab('transport')}
+ className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-left ${
+ tab === 'transport' ? 'bg-emerald-50 text-emerald-700 font-semibold shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'
+ }`}>
+ <Bus size={17} className={tab === 'transport' ? 'text-emerald-600' : 'text-gray-400'} />
+ <span className="flex-1">Transport</span>
+ </button>
+ )}
  </nav>
 
  {/* Child switcher at bottom */}
