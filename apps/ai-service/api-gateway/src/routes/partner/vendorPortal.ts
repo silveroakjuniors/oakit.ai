@@ -259,8 +259,8 @@ router.get('/documents/:docId/view', async (req: Request, res: Response) => {
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'private, max-age=3600',
       };
-      if (driveRes.headers['content-range'])  outHeaders['Content-Range']  = driveRes.headers['content-range'];
-      if (driveRes.headers['content-length']) outHeaders['Content-Length'] = driveRes.headers['content-length'];
+      if (driveRes.headers['content-range'])  outHeaders['Content-Range']  = String(driveRes.headers['content-range']);
+      if (driveRes.headers['content-length']) outHeaders['Content-Length'] = String(driveRes.headers['content-length']);
 
       res.writeHead(driveRes.status, outHeaders);
       driveRes.data.pipe(res);
@@ -309,7 +309,7 @@ router.get('/documents/:docId/download', async (req: Request, res: Response) => 
       res.writeHead(driveRes.status, {
         'Content-Type': doc.rows[0].mime_type || 'application/octet-stream',
         'Content-Disposition': `inline; filename="${doc.rows[0].file_name}"`,
-        ...(driveRes.headers['content-length'] ? { 'Content-Length': driveRes.headers['content-length'] } : {}),
+        ...(driveRes.headers['content-length'] ? { 'Content-Length': String(driveRes.headers['content-length']) } : {}),
       });
       driveRes.data.pipe(res);
       driveRes.data.on('error', () => { if (!res.writableEnded) res.end(); });
