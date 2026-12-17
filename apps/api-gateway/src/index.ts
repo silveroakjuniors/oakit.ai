@@ -150,6 +150,9 @@ import staffHrRouter from './routes/staff/hr';
 import { cleanupExpiredFiles } from './lib/storage';
 import { pool } from './lib/db';
 import { connectRedis } from './lib/redis';
+import adminTransportRouter from './routes/admin/transport';
+import transportDriverRouter from './routes/shared/transportDriver';
+import parentTransportRouter from './routes/parent/transport';
 
 dotenv.config();
 connectRedis();
@@ -498,6 +501,11 @@ app.use('/api/v1/financial',                financialModuleGuard, financialInsig
 // Parent fees (guarded by financialModuleGuard)
 app.use('/api/v1/parent/fees', financialModuleGuard, parentFeesRouter);
 app.use('/api/v1/parent/drive-folder', parentDriveFolderRouter);
+
+// ── Transportation ────────────────────────────────────────────────────────────
+app.use('/api/v1/admin/transport', adminTransportRouter);
+app.use('/api/v1/transport', transportDriverRouter);   // includes /login (public) + /driver/* (authenticated)
+app.use('/api/v1/parent/transport', parentTransportRouter);
 
 app.listen(PORT, () => {
   console.log(`Oakit API Gateway running on port ${PORT}`);
