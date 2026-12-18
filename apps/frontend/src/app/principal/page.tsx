@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Share2, ChevronRight, Briefcase, TrendingUp, TrendingDown, DollarSign, Clock } from 'lucide-react';
+import Link from 'next/link';
 
 import { apiGet } from '@/lib/api';
 import { getToken, clearToken, getRoleRedirect } from '@/lib/auth';
-import FeeSummaryCard from '@/features/admin/fees/FeeSummaryCard';
 
 import HeroHeader             from './dashboard/HeroHeader';
 import SchoolHealthCharts     from './dashboard/SchoolHealthCharts';
@@ -15,7 +15,6 @@ import CoverageChart          from './dashboard/CoverageChart';
 import SectionsDrillDown      from './dashboard/SectionsDrillDown';
 import BirthdayPanel          from './dashboard/BirthdayPanel';
 import PendingApprovalsBanner from './dashboard/PendingApprovalsBanner';
-import FinanceSnapshot        from './dashboard/FinanceSnapshot';
 import SchoolFeedPanel        from './dashboard/SchoolFeedPanel';
 import InsightsPanel          from './dashboard/InsightsPanel';
 import OakieFloatingChat      from './dashboard/OakieFloatingChat';
@@ -38,6 +37,10 @@ export default function PrincipalDashboard() {
   const [pendingApprovals, setPendingApprovals] = useState<PendingApprovals>({
     concessions: 0, overrides: 0, cancellations: 0,
   });
+  const [pendingLeave,     setPendingLeave]     = useState(0);
+  const [financeGlance,    setFinanceGlance]    = useState<{
+    collected: number; pending: number; expenses: number; net: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!token) { router.push('/login'); return; }
@@ -78,7 +81,7 @@ export default function PrincipalDashboard() {
     setInitialMessages([{ role: 'assistant', text: `${ctxData.greeting}${ctxData.thought_for_day ? `\n\n${ctxData.thought_for_day}` : ''}` }]);
 
     // Load everything else in parallel — all failures are silent
-    const [safetyData, bdData, engData, [conc, ovr, cncl]] = await Promise.all([
+    const [safetyData, bdData, engData, [conc, ovr, cncl], leaveData, revData, plData] = await Promise.all([
       apiGet<{ alerts: any[] }>('/api/v1/admin/audit/safety-alerts', token).catch(() => ({ alerts: [] })),
       apiGet<BirthdayKid[]>('/api/v1/principal/birthdays?days=7', token).catch(() => []),
       apiGet<{ teachers: EngagementTeacher[]; school_days_30d: number }>(
@@ -89,6 +92,11 @@ export default function PrincipalDashboard() {
         apiGet<any[]>('/api/v1/financial/payments/pending-overrides', token).catch(() => []),
         apiGet<any[]>('/api/v1/financial/payments/pending-cancellations', token).catch(() => []),
       ]),
+      apiGet<any[]>('/api/v1/principal/hr/leave', token).catch(() => []),
+      apiGet<{ total_collected: number; total_pending: number }>('/api/v1/financial/reports/revenue', token).catch(() => null),
+      apiGet<{ total_income: number; total_expenses: number; net_profit: number }>(
+        `/api/v1/financial/reports/profit-loss?from=${new Date().getFullYear()}-01-01`, token
+      ).catch(() => null),
     ]);
 
     setSafetyAlerts(safetyData.alerts || []);
@@ -102,6 +110,15 @@ export default function PrincipalDashboard() {
       overrides:     Array.isArray(ovr)  ? ovr.length  : 0,
       cancellations: Array.isArray(cncl) ? cncl.length : 0,
     });
+    setPendingLeave(Array.isArray(leaveData)
+      ? leaveData.filter((l: any) => l.status === 'pending').length
+      : 0);
+    setFinanceGlance(revData || plData ? {
+      collected: parseFloat(String(revData?.total_collected ?? 0)),
+      pending:   parseFloat(String(revData?.total_pending   ?? 0)),
+      expenses:  parseFloat(String(plData?.total_expenses   ?? 0)),
+      net:       parseFloat(String(plData?.net_profit       ?? 0)),
+    } : null);
 
     setLoading(false);
     })();
@@ -149,7 +166,7 @@ export default function PrincipalDashboard() {
 
   /* ── render ── */
   return (
-    <div className="flex flex-col h-full overflow-hidden" style={{ background: '#F0F2F5' }}>
+    <div className="flex flex-col h-full overflow-hidden" style={{ background: '#F7F8FA' }}>
 
       {/* ── Hero header (full width) ── */}
       <HeroHeader
@@ -159,114 +176,187 @@ export default function PrincipalDashboard() {
         pendingCount={pendingTotal}
       />
 
-      {/* ── Responsive body ── */}
-      {/* Mobile: single column scroll | lg: 2 cols | xl: 3 cols */}
+      {/* ── Dashboard body — responsive 2-col grid ── */}
       <div className="flex-1 overflow-y-auto">
-        <div className="flex flex-col xl:flex-row min-h-full">
+        <div className="max-w-7xl mx-auto px-4 py-5 space-y-3">
 
-          {/* ════ LEFT + CENTRE merged on mobile, split on lg ════ */}
-          <div className="flex flex-col lg:flex-row flex-1 min-w-0">
+          {/* ── Top priority strip: alerts + pending ── */}
+          {safetyAlerts.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-bold text-red-800">
+                  {safetyAlerts.length} Content Alert{safetyAlerts.length > 1 ? 's' : ''}
+                </p>
+                <p className="text-xs text-red-600 mt-0.5">
+                  <a href="/admin/audit" className="underline hover:text-red-700">Review in Audit Log</a>
+                </p>
+              </div>
+            </div>
+          )}
+
+          <PendingApprovalsBanner pending={pendingApprovals} />
+
+          {/* Leave approval quick-entry */}
+          {pendingLeave > 0 && (
+            <a href="/principal/hr"
+              className="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 hover:bg-amber-100/60 transition-colors">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
+                  <Briefcase className="w-4 h-4 text-amber-700" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-amber-800">
+                    {pendingLeave} Leave Request{pendingLeave !== 1 ? 's' : ''} Pending
+                  </p>
+                  <p className="text-xs text-amber-600">Tap to review and approve</p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-amber-400" />
+            </a>
+          )}
+
+          {/* ── School Health (key metrics) ── */}
+          <SchoolHealthCharts
+            ctx={ctx}
+            avgCovPct={avgCovPct}
+            attPct={attPct}
+            planPct={planPct}
+            byClass={byClass}
+          />
+
+          {/*
+           * ── Main body: true 2-column layout on desktop ──
+           * Each column stacks its items independently — no forced row heights,
+           * no blank space from grid row alignment.
+           * On mobile: left col first, then right col, in natural order.
+           */}
+          <div className="flex flex-col md:flex-row gap-4 items-start">
 
             {/* ── LEFT COLUMN ── */}
-            <div className="flex-1 min-w-0 p-4 space-y-4">
+            <div className="w-full md:w-1/2 space-y-4">
 
-              {/* Safety alerts */}
-              {safetyAlerts.length > 0 && (
-                <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-4 flex items-start gap-3 widget-enter widget-enter-1 widget-alert">
-                  <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-bold text-red-800">
-                      {safetyAlerts.length} Content Alert{safetyAlerts.length > 1 ? 's' : ''}
+              {/* Finance at a Glance */}
+              <Link href="/principal/finance"
+                className="block bg-white rounded-2xl shadow-sm p-4 hover:shadow-md transition-all group"
+                style={{ border: '1px solid rgba(27,67,50,0.08)' }}>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ background: '#1B4332' }}>
+                      <DollarSign className="w-3.5 h-3.5 text-white" />
+                    </div>
+                    <p className="text-xs font-bold text-neutral-700 uppercase tracking-widest">Finance at a Glance</p>
+                  </div>
+                  <span className="text-xs text-[#1B4332] font-semibold group-hover:underline flex items-center gap-0.5">
+                    Full Finance <ChevronRight className="w-3 h-3" />
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Collected</span>
+                    </div>
+                    <p className="text-sm font-black text-emerald-700">
+                      {financeGlance
+                        ? (financeGlance.collected >= 100000 ? `₹${(financeGlance.collected/100000).toFixed(1)}L`
+                          : financeGlance.collected >= 1000  ? `₹${(financeGlance.collected/1000).toFixed(0)}K`
+                          : `₹${financeGlance.collected.toFixed(0)}`)
+                        : '—'}
                     </p>
-                    <p className="text-xs text-red-600 mt-0.5">Review in Admin → Audit Log</p>
+                  </div>
+                  <div className="bg-red-50 rounded-xl p-3 border border-red-100">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <Clock className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Pending</span>
+                    </div>
+                    <p className="text-sm font-black text-red-600">
+                      {financeGlance
+                        ? (financeGlance.pending >= 100000 ? `₹${(financeGlance.pending/100000).toFixed(1)}L`
+                          : financeGlance.pending >= 1000   ? `₹${(financeGlance.pending/1000).toFixed(0)}K`
+                          : `₹${financeGlance.pending.toFixed(0)}`)
+                        : '—'}
+                    </p>
+                  </div>
+                  <div className="bg-amber-50 rounded-xl p-3 border border-amber-100">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <TrendingDown className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Expenses</span>
+                    </div>
+                    <p className="text-sm font-black text-amber-700">
+                      {financeGlance
+                        ? (financeGlance.expenses >= 100000 ? `₹${(financeGlance.expenses/100000).toFixed(1)}L`
+                          : financeGlance.expenses >= 1000  ? `₹${(financeGlance.expenses/1000).toFixed(0)}K`
+                          : `₹${financeGlance.expenses.toFixed(0)}`)
+                        : '—'}
+                    </p>
+                  </div>
+                  <div className={`rounded-xl p-3 border ${financeGlance && financeGlance.net < 0 ? 'bg-red-50 border-red-100' : 'bg-[#1B4332]/5 border-[#1B4332]/10'}`}>
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <DollarSign className={`w-3.5 h-3.5 shrink-0 ${financeGlance && financeGlance.net < 0 ? 'text-red-500' : 'text-[#1B4332]'}`} />
+                      <span className="text-[9px] text-neutral-500 uppercase tracking-wide">Net</span>
+                    </div>
+                    <p className={`text-sm font-black ${financeGlance && financeGlance.net < 0 ? 'text-red-600' : 'text-[#1B4332]'}`}>
+                      {financeGlance
+                        ? (Math.abs(financeGlance.net) >= 100000
+                          ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net)/100000).toFixed(1)}L`
+                          : Math.abs(financeGlance.net) >= 1000
+                          ? `${financeGlance.net < 0 ? '-' : '+'}₹${(Math.abs(financeGlance.net)/1000).toFixed(0)}K`
+                          : `${financeGlance.net < 0 ? '-' : '+'}₹${Math.abs(financeGlance.net).toFixed(0)}`)
+                        : '—'}
+                    </p>
                   </div>
                 </div>
-              )}
+              </Link>
 
-              <div className="widget-enter widget-enter-1">
-                <PendingApprovalsBanner pending={pendingApprovals} />
-              </div>
+              {/* Sections drilldown */}
+              <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
 
-              <div className="widget-enter widget-enter-2">
-                <SchoolHealthCharts
-                  ctx={ctx}
-                  avgCovPct={avgCovPct}
-                  attPct={attPct}
-                  planPct={planPct}
-                  byClass={byClass}
-                />
-              </div>
+              {/* Coverage chart */}
+              <CoverageChart sections={ctx.sections} byClass={byClass} />
 
-              <div className="widget-enter widget-enter-3">
-                <FinanceSnapshot token={token} />
-              </div>
-
-              <div className="widget-enter widget-enter-4">
-                <FeeSummaryCard token={token} />
-              </div>
-
-              <div className="widget-enter widget-enter-5">
-                <BirthdayPanel birthdays={birthdays} token={token} />
-              </div>
-
-              {/* On mobile: show centre-column content inline */}
-              <div className="lg:hidden space-y-4">
-                <InsightsPanel token={token} />
-                {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
-                  <TeacherInsights
-                    engagement={engagement}
-                    streaks={ctx.teacher_streaks}
-                    schoolDays30d={schoolDays30d}
-                  />
-                )}
-                <CoverageChart sections={ctx.sections} byClass={byClass} />
-                <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
-              </div>
-
-              {/* On mobile: show feed inline */}
-              <div className="xl:hidden">
-                <SchoolFeedPanel token={token} maxPosts={3} />
-              </div>
-
-            </div>
-
-            {/* ── CENTRE COLUMN (lg+) ── */}
-            <div
-              className="hidden lg:flex flex-col overflow-y-auto shrink-0 p-4 space-y-4 border-l border-neutral-200/70"
-              style={{ width: 380 }}
-            >
-              <div className="widget-enter widget-enter-1">
-                <InsightsPanel token={token} />
-              </div>
-              {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
-                <div className="widget-enter widget-enter-2">
-                  <TeacherInsights
-                    engagement={engagement}
-                    streaks={ctx.teacher_streaks}
-                    schoolDays30d={schoolDays30d}
-                  />
-                </div>
-              )}
-              <div className="widget-enter widget-enter-3">
-                <CoverageChart sections={ctx.sections} byClass={byClass} />
-              </div>
-              <div className="widget-enter widget-enter-4">
-                <SectionsDrillDown byClass={byClass} totalStudents={ctx.summary.total_students} />
-              </div>
-            </div>
-
-          </div>
-
-          {/* ── RIGHT COLUMN — feed (xl+) ── */}
-          <div
-            className="hidden xl:flex flex-col overflow-y-auto shrink-0 border-l border-neutral-200/70 p-4 space-y-4"
-            style={{ width: 340 }}
-          >
-            <div className="widget-enter widget-enter-1">
+              {/* School Feed */}
               <SchoolFeedPanel token={token} maxPosts={3} />
             </div>
-          </div>
 
+            {/* ── RIGHT COLUMN ── */}
+            <div className="w-full md:w-1/2 space-y-4">
+
+              {/* School Insights (accordion) */}
+              <InsightsPanel token={token} />
+
+              {/* Teacher Insights */}
+              {(engagement.length > 0 || ctx.teacher_streaks.length > 0) && (
+                <TeacherInsights
+                  engagement={engagement}
+                  streaks={ctx.teacher_streaks}
+                  schoolDays30d={schoolDays30d}
+                />
+              )}
+
+              {/* Social Media */}
+              <a
+                href="/principal/social-media"
+                className="flex items-center gap-4 bg-white rounded-2xl px-5 py-4 hover:shadow-md transition-all group"
+                style={{ border: '1px solid rgba(27,67,50,0.08)' }}
+              >
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ background: '#1B4332' }}>
+                  <Share2 className="w-5 h-5 text-white" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-neutral-800 group-hover:text-[#1B4332] transition-colors">Social Media</p>
+                  <p className="text-xs text-neutral-500 mt-0.5">Approve pending posts, view published history, manage platforms</p>
+                </div>
+                <ChevronRight className="w-5 h-5 text-neutral-300 group-hover:text-[#1B4332] shrink-0" />
+              </a>
+
+              {/* Birthdays */}
+              <BirthdayPanel birthdays={birthdays} token={token} />
+            </div>
+
+          </div>
         </div>
       </div>
 
@@ -275,3 +365,4 @@ export default function PrincipalDashboard() {
     </div>
   );
 }
+

@@ -49,8 +49,10 @@ function cellText(value: any): string {
 router.post('/', roleGuard('admin'), async (req: Request, res: Response) => {
   try {
     const { school_id } = req.user!;
-    const { name, class_id, section_id, father_name, mother_name, parent_contact, mother_contact, fee_assignment } = req.body;
+    const { name, class_id, section_id, father_name, mother_name, parent_contact, mother_contact, fee_assignment, academic_year, admission_date } = req.body;
     // fee_assignment?: { fee_structure_id: string; fee_type: 'term' | 'annual' }
+    // academic_year?: string  e.g. "2026-27"
+    // admission_date?: string e.g. "2027-06-01"
 
     if (!name || !class_id || !section_id) {
       return res.status(400).json({ error: 'name, class_id, and section_id are required' });
@@ -65,20 +67,36 @@ router.post('/', roleGuard('admin'), async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Mother mobile must be 10 digits' });
     }
 
-    // Require a tuition or admission fee head assigned to this class before onboarding
+    // Check whether a fee head exists for this class (and optionally academic year).
+    // For current-year enrollments: block if no fee head exists (can't onboard without fee).
+    // For future-year enrollments: warn but don't block — fees may not be set up yet.
     const feeCheck = await pool.query(
       `SELECT fh.id
        FROM fee_heads fh
+       JOIN fee_structures fs ON fs.id = fh.fee_structure_id
        WHERE fh.school_id = $1
          AND fh.class_id = $2
          AND fh.type IN ('tuition', 'admission')
          AND fh.deleted_at IS NULL
+         ${academic_year ? `AND fs.academic_year = $3` : ''}
        LIMIT 1`,
-      [school_id, class_id]
+      academic_year ? [school_id, class_id, academic_year] : [school_id, class_id]
     );
-    if (feeCheck.rows.length === 0) {
+    const feeAvailable = feeCheck.rows.length > 0;
+
+    // Get the current academic year label to decide if this is a future enrollment
+    const currentYearRow = await pool.query(
+      `SELECT label FROM academic_years WHERE school_id=$1 AND is_current=true LIMIT 1`,
+      [school_id]
+    );
+    const currentYearLabel = currentYearRow.rows[0]?.label || null;
+    const isFutureYear = academic_year && currentYearLabel && academic_year !== currentYearLabel;
+
+    // Block only if: no fee exists AND this is NOT a future-year enrollment
+    if (!feeAvailable && !isFutureYear) {
       return res.status(400).json({
         error: 'Cannot onboard student: no tuition or annual fee has been assigned to this class. Please set up a fee structure for this class first.',
+        fee_missing: true,
       });
     }
 
@@ -89,11 +107,13 @@ router.post('/', roleGuard('admin'), async (req: Request, res: Response) => {
         await client.query('BEGIN');
 
         const insertResult = await client.query(
-          `INSERT INTO students (school_id, class_id, section_id, name, father_name, mother_name, parent_contact, mother_contact, gender)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, name`,
+          `INSERT INTO students (school_id, class_id, section_id, name, father_name, mother_name,
+                                 parent_contact, mother_contact, gender, academic_year, admission_date)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, name`,
           [school_id, class_id, section_id, name.trim(),
            father_name?.trim() || null, mother_name?.trim() || null,
-           parent_contact?.trim() || null, mother_contact?.trim() || null, req.body.gender || null]
+           parent_contact?.trim() || null, mother_contact?.trim() || null, req.body.gender || null,
+           academic_year?.trim() || null, admission_date || null]
         );
         const student = insertResult.rows[0];
 
@@ -116,7 +136,7 @@ router.post('/', roleGuard('admin'), async (req: Request, res: Response) => {
         }
 
         await client.query('COMMIT');
-        return res.status(201).json({ ...student, fee_accounts_created: feeAccountsCreated });
+        return res.status(201).json({ ...student, fee_accounts_created: feeAccountsCreated, fee_available: feeAvailable });
       } catch (err) {
         await client.query('ROLLBACK');
         throw err;
@@ -127,13 +147,19 @@ router.post('/', roleGuard('admin'), async (req: Request, res: Response) => {
 
     // No fee_assignment — keep existing simple pool.query approach
     const result = await pool.query(
-      `INSERT INTO students (school_id, class_id, section_id, name, father_name, mother_name, parent_contact, mother_contact, gender)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, name`,
+      `INSERT INTO students (school_id, class_id, section_id, name, father_name, mother_name,
+                             parent_contact, mother_contact, gender, academic_year, admission_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, name`,
       [school_id, class_id, section_id, name.trim(),
        father_name?.trim() || null, mother_name?.trim() || null,
-       parent_contact?.trim() || null, mother_contact?.trim() || null, req.body.gender || null]
+       parent_contact?.trim() || null, mother_contact?.trim() || null, req.body.gender || null,
+       academic_year?.trim() || null, admission_date || null]
     );
-    return res.status(201).json(result.rows[0]);
+    return res.status(201).json({
+      ...result.rows[0],
+      fee_accounts_created: 0,
+      fee_available: feeAvailable,
+    });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Internal server error' });

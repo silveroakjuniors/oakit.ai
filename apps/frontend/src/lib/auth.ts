@@ -53,6 +53,7 @@ export function getRoleRedirect(role: string): string {
   if (['teacher', 'class teacher', 'supporting teacher'].includes(r)) return '/teacher';
   if (r === 'parent') return '/parent';
   if (r === 'super_admin') return '/super-admin';
+  if (r === 'franchise_admin') return '/franchise-admin';
   if (r === 'finance_manager') return '/admin';
   return '/login';
 }

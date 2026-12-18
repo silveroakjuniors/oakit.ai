@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oakit Transportation — Teacher Testing Guide</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --g: #1B4332; --a: #E8960C; --text: #111827; --muted: #6B7280; --border: #E5E7EB; --bg: #F9FAFB; }
+  body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; }
+  .page { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+
+  /* Header */
+  .hero { background: var(--g); border-radius: 20px; padding: 36px 40px; margin-bottom: 36px; color: #fff; }
+  .hero h1 { font-size: 26px; font-weight: 900; letter-spacing: -0.5px; margin-bottom: 6px; }
+  .hero h1 span { color: var(--a); }
+  .hero p { font-size: 13px; color: rgba(255,255,255,0.6); line-height: 1.65; }
+  .hero-meta { display: flex; gap: 20px; margin-top: 20px; flex-wrap: wrap; }
+  .hero-meta div { background: rgba(255,255,255,0.1); border-radius: 10px; padding: 8px 14px; font-size: 12px; }
+  .hero-meta div span { color: var(--a); font-weight: 700; display: block; font-size: 11px; margin-bottom: 2px; }
+
+  /* Alert box */
+  .alert { background: #FEF9C3; border: 1.5px solid #FDE68A; border-radius: 14px; padding: 16px 20px; margin-bottom: 28px; display: flex; gap: 12px; }
+  .alert-icon { font-size: 20px; flex-shrink: 0; }
+  .alert strong { color: #78350F; }
+  .alert p { font-size: 13px; color: #92400E; margin-top: 2px; }
+
+  /* Section */
+  .section { margin-bottom: 40px; }
+  .section-header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 2px solid var(--border); }
+  .section-num { width: 32px; height: 32px; border-radius: 10px; background: var(--g); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; flex-shrink: 0; }
+  .section-num.amber { background: var(--a); }
+  .section-num.purple { background: #7c3aed; }
+  .section-num.blue { background: #0369a1; }
+  .section-num.red { background: #dc2626; }
+  .section h2 { font-size: 17px; font-weight: 800; color: var(--text); }
+  .section h2 small { font-size: 11px; font-weight: 500; color: var(--muted); display: block; margin-top: 1px; }
+
+  /* Step cards */
+  .step { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; margin-bottom: 14px; }
+  .step-title { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .step-num { width: 24px; height: 24px; border-radius: 7px; background: var(--g); color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .step h3 { font-size: 13px; font-weight: 700; color: var(--text); }
+  .step p { font-size: 12px; color: #374151; line-height: 1.65; margin-bottom: 10px; }
+  .step p:last-child { margin-bottom: 0; }
+
+  /* Credentials table */
+  .creds { background: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; }
+  .creds table { width: 100%; border-collapse: collapse; }
+  .creds td { padding: 4px 0; font-size: 12px; }
+  .creds td:first-child { color: var(--muted); font-weight: 600; width: 100px; }
+  .creds td code { font-family: monospace; font-size: 12px; font-weight: 700; background: rgba(27,67,50,0.08); border-radius: 5px; padding: 2px 7px; color: var(--g); }
+
+  /* Fill in table */
+  .fields { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; }
+  .fields table { width: 100%; border-collapse: collapse; }
+  .fields td { padding: 4px 2px; font-size: 12px; vertical-align: top; }
+  .fields td:first-child { color: var(--muted); font-weight: 600; width: 160px; }
+  .fields td:last-child { color: var(--text); font-weight: 500; }
+
+  /* Verify box */
+  .verify { display: flex; gap: 8px; align-items: flex-start; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 10px; padding: 10px 14px; font-size: 12px; color: #1E40AF; }
+  .verify::before { content: 'Verify'; font-weight: 800; font-size: 10px; background: #BFDBFE; border-radius: 5px; padding: 2px 7px; white-space: nowrap; flex-shrink: 0; margin-top: 1px; }
+
+  /* Note box */
+  .note { display: flex; gap: 8px; align-items: flex-start; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px; padding: 10px 14px; font-size: 12px; color: #92400E; margin-top: 8px; }
+  .note::before { content: 'Note'; font-weight: 800; font-size: 10px; background: #FDE68A; border-radius: 5px; padding: 2px 7px; white-space: nowrap; flex-shrink: 0; margin-top: 1px; }
+
+  /* Checklist table */
+  .checklist { width: 100%; border-collapse: collapse; background: #fff; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); font-size: 12px; }
+  .checklist th { background: var(--g); color: #fff; padding: 10px 14px; text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+  .checklist td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .checklist tr:last-child td { border-bottom: none; }
+  .checklist tr:hover td { background: #F9FAFB; }
+  .checklist td:first-child { font-weight: 700; color: var(--muted); width: 36px; }
+  .checklist td:nth-child(3) { color: var(--muted); }
+  .cb { width: 18px; height: 18px; border: 2px solid var(--border); border-radius: 5px; display: inline-block; }
+
+  /* Limitations table */
+  .limits { width: 100%; border-collapse: collapse; background: #fff; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); font-size: 12px; }
+  .limits th { background: #374151; color: #fff; padding: 10px 14px; text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+  .limits td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .limits tr:last-child td { border-bottom: none; }
+  .limits td:first-child { font-weight: 600; color: #374151; width: 40%; }
+
+  /* Footer */
+  .footer { margin-top: 48px; border-top: 1px solid var(--border); padding-top: 20px; text-align: center; font-size: 11px; color: var(--muted); }
+
+  @media print {
+    body { background: #fff; }
+    .step { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HERO -->
+  <div class="hero">
+    <h1>Oakit<span>.ai</span> Transportation<br>Teacher Testing Guide</h1>
+    <p>Step-by-step instructions for testing the new school transport module.<br>Read everything before starting. Report each result using the checklist at the end.</p>
+    <div class="hero-meta">
+      <div><span>URL</span>oakit.silveroakjuniors.in</div>
+      <div><span>School</span>Silver Oak Juniors (sojs)</div>
+      <div><span>Prepared</span>December 2026</div>
+    </div>
+  </div>
+
+  <!-- ALERT -->
+  <div class="alert">
+    <div class="alert-icon">⚠</div>
+    <div>
+      <strong>Run migration 150 before anyone starts testing</strong>
+      <p>Open Supabase SQL Editor, paste the contents of <code>db/migrations/150_transportation.sql</code>, and click Run. Do this only once. If it has already been run, skip this.</p>
+    </div>
+  </div>
+
+  <!-- SECTION 1 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">1</div>
+      <h2>Admin Setup <small>Do this first — creates all the base data everyone else needs</small></h2>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">1</div><h3>Log in as school admin</h3></div>
+      <div class="creds">
+        <table>
+          <tr><td>URL</td><td><code>oakit.silveroakjuniors.in/login</code></td></tr>
+          <tr><td>School code</td><td><code>sojs</code></td></tr>
+          <tr><td>Mobile</td><td><code>9999999999</code></td></tr>
+          <tr><td>Password</td><td><code>9999999999</code> &nbsp;(reset Dec 2026)</td></tr>
+        </table>
+      </div>
+      <p>After logging in, open the left sidebar and scroll down to <strong>Transportation</strong>. Click it. You should see the Transport Dashboard with all zero values.</p>
+      <div class="verify">Dashboard loads with all zero counters — no errors on screen.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">2</div><h3>Add a Transport Vendor</h3></div>
+      <p>Navigation: Transportation → Vendors → Add Vendor</p>
+      <div class="fields">
+        <table>
+          <tr><td>Business Name</td><td>Bengaluru Transport Services</td></tr>
+          <tr><td>Contact Person</td><td>Ravi Kumar</td></tr>
+          <tr><td>Phone</td><td>9876543210</td></tr>
+          <tr><td>Email</td><td>ravi@bts.in</td></tr>
+          <tr><td>Vendor Type</td><td>operator</td></tr>
+          <tr><td>Contract Start</td><td>today's date</td></tr>
+        </table>
+      </div>
+      <p>Click <strong>Save</strong>.</p>
+      <div class="verify">Vendor "Bengaluru Transport Services" appears in the list. Vehicle count shows 0.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">3</div><h3>Add a Vehicle</h3></div>
+      <p>Navigation: Transportation → Vehicles → Add Vehicle</p>
+      <div class="fields">
+        <table>
+          <tr><td>Registration No.</td><td>KA01AB1234</td></tr>
+          <tr><td>Vehicle Type</td><td>van</td></tr>
+          <tr><td>Seating Capacity</td><td>12</td></tr>
+          <tr><td>Ownership</td><td>vendor_owned</td></tr>
+          <tr><td>Vendor</td><td>Bengaluru Transport Services</td></tr>
+          <tr><td>Insurance Expiry</td><td>3 months from today</td></tr>
+          <tr><td>Fitness Expiry</td><td>6 months from today</td></tr>
+        </table>
+      </div>
+      <p>Click <strong>Save</strong>.</p>
+      <div class="verify">Vehicle KA01AB1234 appears in the list with the vendor name shown.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">4</div><h3>Add a Driver and create their login</h3></div>
+      <p>Navigation: Transportation → Drivers → Add Driver</p>
+      <div class="fields">
+        <table>
+          <tr><td>Full Name</td><td>Suresh Babu</td></tr>
+          <tr><td>Phone</td><td>9123456789</td></tr>
+          <tr><td>Vendor</td><td>Bengaluru Transport Services</td></tr>
+          <tr><td>License Number</td><td>KA0120230001</td></tr>
+          <tr><td>License Expiry</td><td>2 years from today</td></tr>
+          <tr><td>Create login</td><td>Tick the checkbox</td></tr>
+          <tr><td>Login Mobile</td><td>9123456789</td></tr>
+        </table>
+      </div>
+      <p>Click <strong>Save</strong>. The driver's login password will be their mobile number: <code>9123456789</code>.</p>
+      <div class="verify">Driver "Suresh Babu" appears in the list. Login mobile 9123456789 is shown.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">5</div><h3>Create a Route</h3></div>
+      <p>Navigation: Transportation → Routes &amp; Stops → Add Route</p>
+      <div class="fields">
+        <table>
+          <tr><td>Route Name</td><td>Morning Route A</td></tr>
+          <tr><td>Direction</td><td>both</td></tr>
+          <tr><td>Operating Days</td><td>Mon, Tue, Wed, Thu, Fri</td></tr>
+          <tr><td>Vehicle</td><td>KA01AB1234</td></tr>
+          <tr><td>Driver</td><td>Suresh Babu</td></tr>
+          <tr><td>Morning Start</td><td>08:00</td></tr>
+          <tr><td>Afternoon Start</td><td>13:30</td></tr>
+        </table>
+      </div>
+      <p>Click <strong>Save Route</strong>.</p>
+      <div class="verify">Route "Morning Route A" appears with vehicle and driver names shown.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">6</div><h3>Add two stops to the route</h3></div>
+      <p>Click on <strong>Morning Route A</strong> to expand it, then click <strong>Add Stop</strong>.</p>
+      <p><strong>Stop 1:</strong></p>
+      <div class="fields">
+        <table>
+          <tr><td>Stop Name</td><td>Seegehalli Junction</td></tr>
+          <tr><td>Sequence</td><td>1</td></tr>
+          <tr><td>Pickup Time</td><td>08:10</td></tr>
+          <tr><td>Drop Time</td><td>13:45</td></tr>
+          <tr><td>Address</td><td>Seegehalli Junction, Bengaluru</td></tr>
+        </table>
+      </div>
+      <p>Click <strong>Add Stop</strong>. Repeat for Stop 2:</p>
+      <div class="fields">
+        <table>
+          <tr><td>Stop Name</td><td>Kundanahalli Gate</td></tr>
+          <tr><td>Sequence</td><td>2</td></tr>
+          <tr><td>Pickup Time</td><td>08:20</td></tr>
+          <tr><td>Drop Time</td><td>14:00</td></tr>
+          <tr><td>Address</td><td>Kundanahalli Gate, Whitefield</td></tr>
+        </table>
+      </div>
+      <div class="verify">Route shows 2 stops ordered by sequence number 1 and 2.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">7</div><h3>Enrol a student</h3></div>
+      <p>Navigation: Transportation → Enrolments → Enrol Student</p>
+      <p>In the search box, type the first 3 letters of any student name in the SOJS school. Select one from the dropdown.</p>
+      <div class="fields">
+        <table>
+          <tr><td>Academic Year</td><td>2026-27</td></tr>
+          <tr><td>Start Date</td><td>today</td></tr>
+          <tr><td>Service Type</td><td>two_way</td></tr>
+          <tr><td>Route</td><td>Morning Route A</td></tr>
+          <tr><td>Pickup Stop</td><td>Seegehalli Junction</td></tr>
+          <tr><td>Drop Stop</td><td>Seegehalli Junction</td></tr>
+        </table>
+      </div>
+      <p>Click <strong>Confirm Enrolment</strong>.</p>
+      <div class="verify">Student appears in Enrolments list with status "active".</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">8</div><h3>Create today's morning trip</h3></div>
+      <p>Navigation: Transportation → Trips → Create Trip</p>
+      <div class="fields">
+        <table>
+          <tr><td>Trip Date</td><td>today</td></tr>
+          <tr><td>Trip Type</td><td>morning_pickup</td></tr>
+          <tr><td>Route</td><td>Morning Route A</td></tr>
+          <tr><td>Vehicle</td><td>KA01AB1234</td></tr>
+          <tr><td>Driver</td><td>Suresh Babu</td></tr>
+          <tr><td>Scheduled Start</td><td>today at 08:00</td></tr>
+        </table>
+      </div>
+      <p>Click <strong>Create</strong>. Then click <strong>Mark Ready</strong> on the trip.</p>
+      <div class="verify">Trip appears with status "ready". Enrolled student count matches.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">9</div><h3>Check the Transport Dashboard</h3></div>
+      <p>Navigation: Transportation → Dashboard</p>
+      <div class="verify">Total Vehicles: 1 · Total Drivers: 1 · Active Routes: 1 · Enrolled Students: 1 · Pending Locations: 0</div>
+    </div>
+  </div>
+
+  <!-- SECTION 2 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num amber">2</div>
+      <h2>Parent Location Request <small>Log in as a parent whose child was just enrolled</small></h2>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">1</div><h3>Log in as the enrolled student's parent</h3></div>
+      <p>Use the parent account linked to the student you enrolled in Step 7 above. If you used a student from the SOJS demo school:</p>
+      <div class="creds">
+        <table>
+          <tr><td>URL</td><td><code>oakit.silveroakjuniors.in/login</code></td></tr>
+          <tr><td>School code</td><td><code>sojs</code></td></tr>
+          <tr><td>Mobile</td><td><code>9900000002</code></td></tr>
+          <tr><td>Password</td><td><code>9900000002</code></td></tr>
+        </table>
+      </div>
+      <div class="verify">Parent portal loads. A <strong>Bus icon</strong> (Transport tab) appears in the bottom navigation bar.</div>
+      <div class="note">If you do not see the Transport tab, the student was not successfully enrolled. Go back to admin and check the enrolment status.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">2</div><h3>Submit a pickup location</h3></div>
+      <p>Tap the <strong>Transport</strong> tab (bus icon in the bottom nav).</p>
+      <p>You should see the student's name, vehicle KA01AB1234, driver Suresh Babu, and route Morning Route A.</p>
+      <p>Tap <strong>Update my pickup location</strong>. Allow the browser to access your location when prompted.</p>
+      <p>Your current GPS coordinates will be used. Add a landmark: <code>Near Apollo Pharmacy</code>. Tap <strong>Submit for approval</strong>.</p>
+      <div class="verify">Green message: "Location submitted — school will review and approve it"</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">3</div><h3>Admin approves the location</h3></div>
+      <p>Switch back to the admin login. Go to Transportation → Location Requests.</p>
+      <div class="verify">One pending request appears. Click <strong>Review</strong> → click <strong>Approve</strong>. Request disappears from pending list.</div>
+    </div>
+  </div>
+
+  <!-- SECTION 3 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num purple">3</div>
+      <h2>Driver Portal <small>Use a phone or tablet for the most realistic experience</small></h2>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">1</div><h3>Log in as the driver</h3></div>
+      <div class="creds">
+        <table>
+          <tr><td>URL</td><td><code>oakit.silveroakjuniors.in/transport/login</code></td></tr>
+          <tr><td>School code</td><td><code>sojs</code></td></tr>
+          <tr><td>Mobile</td><td><code>9123456789</code></td></tr>
+          <tr><td>Password</td><td><code>9123456789</code></td></tr>
+        </table>
+      </div>
+      <div class="verify">Driver dashboard loads showing: Driver name "Suresh Babu", today's trip "Morning Route A" with status "ready".</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">2</div><h3>Start the trip</h3></div>
+      <p>Tap the large green <strong>Start Trip</strong> button.</p>
+      <div class="verify">Trip status changes to "started". Student list appears below with the enrolled student's name and pickup stop.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">3</div><h3>Mark student as boarded</h3></div>
+      <p>Tap the green tick button next to the student's name. This marks them as <em>boarded</em>.</p>
+      <div class="verify">Student row shows "boarded" label in green.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">4</div><h3>Check live tracking on admin map</h3></div>
+      <p>While the driver page is open, go to admin login → Transportation → Live Tracking.</p>
+      <div class="verify">Vehicle KA01AB1234 appears on the OpenStreetMap as a green bus icon. The coordinates should roughly match the driver's physical location.</div>
+      <div class="note">GPS only tracks while the browser tab is open and the screen is on. If the phone locks, the dot turns amber showing "X minutes ago". This is expected on the web version.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">5</div><h3>Complete the trip</h3></div>
+      <p>Back on the driver page, tap <strong>Complete Trip</strong>. A prompt asks for remarks — type <code>Test run completed</code> and confirm.</p>
+      <div class="verify">Trip status changes to "completed". Admin → Transportation → Reports shows the completed trip for today.</div>
+    </div>
+  </div>
+
+  <!-- SECTION 4 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num blue">4</div>
+      <h2>Verify End-to-End <small>Check everything came through correctly</small></h2>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">1</div><h3>Admin checks the trip report</h3></div>
+      <p>Navigation: Transportation → Reports. Set date range to today.</p>
+      <div class="verify">Trip row shows: Route A, KA01AB1234, Suresh Babu, 1 boarded, 0 absent. Email status shows "sent" if the admin email is configured, or click <strong>Send Email</strong> to trigger manually.</div>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><div class="step-num">2</div><h3>Parent checks transport status</h3></div>
+      <p>Log back in as the parent. Open the Transport tab.</p>
+      <div class="verify">The student's row shows <strong>"On the bus"</strong> status after being marked as boarded. If the trip is completed, it shows "Dropped".</div>
+    </div>
+  </div>
+
+  <!-- CHECKLIST -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num red">5</div>
+      <h2>Test Checklist <small>Tick each item — report anything that does not work</small></h2>
+    </div>
+
+    <table class="checklist">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>What to check</th>
+          <th>Expected result</th>
+          <th style="width:80px;">Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>1</td><td>Admin can add a vendor</td><td>Vendor saved, appears in list</td><td><span class="cb"></span></td></tr>
+        <tr><td>2</td><td>Admin can add a vehicle</td><td>Vehicle saved with vendor name</td><td><span class="cb"></span></td></tr>
+        <tr><td>3</td><td>Admin can add driver with login account</td><td>Driver saved, login mobile shown</td><td><span class="cb"></span></td></tr>
+        <tr><td>4</td><td>Admin can create a route</td><td>Route saved with vehicle and driver</td><td><span class="cb"></span></td></tr>
+        <tr><td>5</td><td>Admin can add stops to the route</td><td>Stops appear ordered by sequence</td><td><span class="cb"></span></td></tr>
+        <tr><td>6</td><td>Admin can enrol an existing student</td><td>Student appears in Enrolments with status active</td><td><span class="cb"></span></td></tr>
+        <tr><td>7</td><td>Admin can create a trip for today</td><td>Trip shows in list with status scheduled</td><td><span class="cb"></span></td></tr>
+        <tr><td>8</td><td>Transport Dashboard shows correct counts</td><td>1 vehicle, 1 driver, 1 route, 1 student</td><td><span class="cb"></span></td></tr>
+        <tr><td>9</td><td>Parent with no enrolled child: NO Transport tab</td><td>Bus icon absent from bottom nav</td><td><span class="cb"></span></td></tr>
+        <tr><td>10</td><td>Parent with enrolled child: Transport tab visible</td><td>Bus icon appears in bottom nav</td><td><span class="cb"></span></td></tr>
+        <tr><td>11</td><td>Parent can see vehicle, driver, route in Transport tab</td><td>Correct details shown for the child</td><td><span class="cb"></span></td></tr>
+        <tr><td>12</td><td>Parent can submit pickup location</td><td>Confirmation message shown</td><td><span class="cb"></span></td></tr>
+        <tr><td>13</td><td>Admin sees pending location request</td><td>Request appears in Location Requests</td><td><span class="cb"></span></td></tr>
+        <tr><td>14</td><td>Admin can approve the location</td><td>Status changes to approved</td><td><span class="cb"></span></td></tr>
+        <tr><td>15</td><td>Driver can log in at /transport/login</td><td>Dashboard loads with today's trip</td><td><span class="cb"></span></td></tr>
+        <tr><td>16</td><td>Driver can start the trip</td><td>Status changes to started</td><td><span class="cb"></span></td></tr>
+        <tr><td>17</td><td>Driver can mark student as boarded</td><td>Student row shows "boarded"</td><td><span class="cb"></span></td></tr>
+        <tr><td>18</td><td>Admin Live Tracking shows the vehicle on the map</td><td>Green bus icon visible on map</td><td><span class="cb"></span></td></tr>
+        <tr><td>19</td><td>Driver can complete the trip</td><td>Status changes to completed</td><td><span class="cb"></span></td></tr>
+        <tr><td>20</td><td>Admin → Reports shows the completed trip</td><td>Trip row with student attendance visible</td><td><span class="cb"></span></td></tr>
+        <tr><td>21</td><td>Parent Transport tab shows "On the bus" after boarding</td><td>Status label updates</td><td><span class="cb"></span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- KNOWN LIMITATIONS -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num" style="background:#374151;">!</div>
+      <h2>Known Limitations <small>These are not bugs — they are design decisions for Phase 1</small></h2>
+    </div>
+    <table class="limits">
+      <thead>
+        <tr><th>Limitation</th><th>Reason</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>GPS stops when phone screen locks</td>
+          <td>Web browsers cannot run GPS in the background. The driver must keep the screen on while driving. This is acceptable for a 2-van pilot. A proper Android app is planned for Phase 2.</td>
+        </tr>
+        <tr>
+          <td>Location picker uses your current GPS position</td>
+          <td>The parent taps "Update my pickup location" and the browser uses their current GPS coordinates. A draggable map pin is available on the full parent transport page — the inline version is simpler for the pilot.</td>
+        </tr>
+        <tr>
+          <td>Trip report email only goes to admin accounts</td>
+          <td>Only users with role = admin receive the auto-generated trip report email. Transport coordinator role support is planned for a later phase.</td>
+        </tr>
+        <tr>
+          <td>No transport fee assignment in this phase</td>
+          <td>Transportation fees will be integrated in Phase 4. For now, enrolment is not linked to fee creation.</td>
+        </tr>
+        <tr>
+          <td>Drop attendance requires the same trip</td>
+          <td>Morning pickup and afternoon drop are separate trips. Create an afternoon_drop trip for the driver to mark drop attendance in the afternoon.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footer">
+    <p style="font-weight:800;color:#111827;margin-bottom:4px;">Oakit.ai Transportation Module — Phase 1 Test Build</p>
+    <p>Silver Oak Juniors · Internal testing document · December 2026</p>
+    <p style="margin-top:8px;">Report issues with the step number, what you expected, and what happened (screenshot if possible).</p>
+  </div>
+</div>
+</body>
+</html>

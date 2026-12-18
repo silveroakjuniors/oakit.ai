@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transport Module — Teacher Testing Guide</title>
+<style>
+  :root { --brand: #1B4332; --accent: #E8960C; }
+  body { font-family: Inter,'SF Pro Display',system-ui,sans-serif; margin:0; background:#f6f7f6; color:#1f2937; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { color: var(--brand); font-size: 26px; margin: 0 0 4px; }
+  h2 { color: var(--brand); font-size: 18px; margin: 34px 0 10px; border-bottom: 2px solid #e5e7eb; padding-bottom: 6px; }
+  p, li { font-size: 14px; line-height: 1.6; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
+  th { background: var(--brand); color: #fff; text-align: left; font-size: 12px; padding: 10px 12px; }
+  td { border-top: 1px solid #eef0ef; font-size: 13px; padding: 10px 12px; vertical-align: top; }
+  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 18px 20px; margin: 14px 0; }
+  .note { border-left: 4px solid var(--accent); background: #fffaf0; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin: 12px 0; }
+  .warn { border-left: 4px solid #ef4444; background: #fef2f2; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin: 12px 0; }
+  code { background: #f1f5f4; border: 1px solid #e2e8e5; padding: 2px 7px; border-radius: 6px; font-size: 12.5px; font-family: monospace; }
+  ol li { margin-bottom: 6px; }
+</style>
+</head>
+<body><div class="wrap">
+  <h1>Transport Module — Teacher Testing Guide</h1>
+  <p>Each teacher logs in to the <strong>parent portal</strong> using the credentials below and tests the transport flow for the linked child. No teacher account is changed — this is a login mapping only.</p>
+
+  <div class="warn">
+    <strong>Important:</strong> Use the parent login ID (mobile number) and password below — do <em>not</em> use your teacher mobile. If a mobile number exists in both the staff and parent tables, the staff check blocks the parent login. All logins below are confirmed parent-only accounts.
+  </div>
+
+  <h2>1. Login credentials</h2>
+  <p>Portal: <code>https://oakit.silveroakjuniors.in/login</code> &nbsp;|&nbsp; School code: <code>sojs</code></p>
+  <table>
+    <thead>
+      <tr><th>Teacher (SOJ)</th><th>Parent login ID</th><th>Password</th><th>Child (class)</th><th>Route</th><th>Vehicle</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Aishwarya </td>
+        <td><code>9800000004</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Aarav Kapoor (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Deepa</td>
+        <td><code>9800000005</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Priya Nair (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Deepa L</td>
+        <td><code>9900000001</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Aarav Sharma (Play Group)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Joselin </td>
+        <td><code>9900000002</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Aarav Sharma (Play Group)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Madhavi</td>
+        <td><code>9900000003</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Riya Verma (LKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Mahalakshmi </td>
+        <td><code>9900000004</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Advait Sharma (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Mary</td>
+        <td><code>9900000005</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Zara Ahmed (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Pradeepa </td>
+        <td><code>9900000006</code></td>
+        <td><code>Test@1234</code></td>
+        <td>Arjun Kumar (Nursery)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr></tbody>
+  </table>
+  <div class="note">These are dedicated test parent accounts. Real parent passwords are unaffected.</div>
+
+  <h2>2. What to test — parent side</h2>
+  <ol>
+    <li>Log in with school code <code>sojs</code>, the parent mobile above, and password <code>Test@1234</code>.</li>
+    <li>Open <strong>Transportation</strong> &rarr; <strong>Pickup Location</strong> tab &rarr; <strong>Set Location</strong>. Drop a pin and submit.</li>
+    <li>Switch to <strong>Track Vehicle</strong>. The map is hidden and the page shows <em>"Pickup location submitted — waiting for Pavan to approve"</em>.</li>
+    <li>After Pavan (admin) approves (section 3 below), refresh the app — the embedded live map appears with the moving bus and destination pin. No external Google Maps window opens.</li>
+    <li>Open <strong>Fees</strong>. Transport appears as its own fee line once the admin generates charges (section 4).</li>
+    <li>After the admin records a cash payment, <strong>Payment History</strong> shows a <strong>Final Receipt</strong> link. After a UPI payment (before reconciliation), it shows the provisional disclaimer instead.</li>
+  </ol>
+
+  <h2>3. Admin side — location approval</h2>
+  <ol>
+    <li>Log in as admin for <code>sojs</code>.</li>
+    <li>Go to <strong>Transportation &rarr; Location Requests</strong> &rarr; pending tab &rarr; <strong>Review &rarr; Approve</strong>.</li>
+    <li>The parent's Track Vehicle tab now shows the live embedded map.</li>
+    <li>Confirm the route has <strong>To (School) latitude/longitude</strong> set in <strong>Routes &amp; Stops &rarr; Local &rarr; Edit</strong> so the morning map shows the school pin.</li>
+  </ol>
+
+  <h2>4. Driver portal</h2>
+  <p>URL: <code>https://oakit.silveroakjuniors.in/transport/login</code></p>
+  <table>
+    <thead><tr><th>Field</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>School code</td><td><code>sojs</code></td></tr>
+      <tr><td>Driver mobile</td><td><code>9910000000</code></td></tr>
+      <tr><td>Password</td><td><code>Driver@1234</code></td></tr>
+    </tbody>
+  </table>
+  <p>Start the trip from the driver portal (allow location access) — the parent's live map starts following the bus.</p>
+
+  <h2>5. Transport fees</h2>
+  <ol>
+    <li><strong>Transportation &rarr; Fees &rarr; Add Fee Plan</strong>: e.g. Rs 2,500 monthly.</li>
+    <li><strong>Generate charges</strong> with frequency = monthly, period start = today.</li>
+    <li>Optionally apply a <strong>Concession</strong> (amount + reason).</li>
+    <li><strong>Record Payment</strong>: cash &rarr; parent sees Final Receipt immediately. UPI/bank &rarr; parent sees provisional notice until reconciled via Fees &rarr; Reconciliation.</li>
+  </ol>
+
+  <h2>6. What to verify</h2>
+  <div class="card">
+    <ul>
+      <li>Parent portal login works with the credentials above (school code <code>sojs</code>).</li>
+      <li>Pending state shows "waiting for Pavan to approve" — not generic "school".</li>
+      <li>After approval: embedded live map, moving bus, destination pin, amber route line — no Google Maps link.</li>
+      <li>Transport fee line appears in the parent Fees tab.</li>
+      <li>Provisional disclaimer shows for unreconciled payments; Final Receipt link appears after reconciliation.</li>
+    </ul>
+  </div>
+</div></body>
+</html>

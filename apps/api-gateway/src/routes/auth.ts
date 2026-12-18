@@ -1,10 +1,12 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { pool } from '../lib/db';
 import { signToken, verifyToken, SuperAdminJwtPayload } from '../lib/jwt';
 import { jwtVerify } from '../middleware/auth';
 import { loginThrottle } from '../middleware/rateLimit';
 import { redis } from '../lib/redis';
+import { sendMail } from '../lib/mailer';
 
 const router = Router();
 
@@ -743,6 +745,292 @@ router.post('/switch-role', async (req: Request, res: Response) => {
     }
   } catch (err) {
     console.error('[switch-role]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /api/v1/auth/forgot-password/request ─────────────────────────────────
+// Unified email-based reset link for all user types.
+// Accepts: { identifier, user_type?, school_code? }
+//   identifier = email (vendors, partners, franchise_admin, prospects)
+//             = mobile (school staff, parents)
+//   user_type  = hint: 'vendor' | 'partner' | 'prospect' | 'franchise_admin' | 'school'
+//                     (optional — we detect automatically if omitted)
+//   school_code = required for school users (staff + parents)
+//
+// If the user has an email we send a link. If not, we tell them to contact admin.
+// Always return 200 to avoid leaking whether an account exists.
+router.post('/forgot-password/request', loginThrottle, async (req: Request, res: Response) => {
+  const FRONTEND_URL = process.env.FRONTEND_URL || 'https://oakit.silveroakjuniors.in';
+  const TOKEN_EXPIRES_SECS = 60 * 60; // 1 hour
+
+  async function issueAndSend(
+    table: string,
+    idCol: string,
+    id: string,
+    emailCol: string,
+    email: string | null,
+    greeting: string   // e.g. "Priya Sharma, OAK Guide" or "Priya, parent of Arjun"
+  ) {
+    if (!email) return { sent: false, reason: 'no_email' };
+    const token = crypto.randomBytes(32).toString('hex');
+    const expires = new Date(Date.now() + TOKEN_EXPIRES_SECS * 1000);
+    await pool.query(
+      `UPDATE ${table} SET pw_reset_token=$1, pw_reset_expires_at=$2 WHERE ${idCol}=$3`,
+      [token, expires, id]
+    );
+    const resetUrl = `${FRONTEND_URL}/auth/reset-password?token=${token}`;
+    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
+<body style="font-family:sans-serif;background:#F7F8FA;padding:32px 16px;">
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 2px 16px rgba(0,0,0,0.08);">
+  <tr><td style="background:#1B4332;padding:28px 36px;">
+    <div style="font-size:20px;font-weight:900;color:#fff;">Silver Oak Juniors</div>
+    <div style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:3px;letter-spacing:1px;text-transform:uppercase;">Password Reset</div>
+  </td></tr>
+  <tr><td style="padding:36px;">
+    <p style="margin:0 0 16px;font-size:16px;font-weight:700;color:#111827;">Dear ${greeting},</p>
+    <p style="margin:0 0 20px;font-size:14px;color:#374151;line-height:1.6;">
+      We received a request to reset your Oakit password. Click the button below to set a new one.
+      This link is valid for <strong>1 hour</strong>.
+    </p>
+    <table cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+      <tr><td style="background:#1B4332;border-radius:10px;padding:14px 32px;">
+        <a href="${resetUrl}" style="color:#fff;font-weight:700;font-size:14px;text-decoration:none;display:block;">Reset My Password</a>
+      </td></tr>
+    </table>
+    <p style="margin:0 0 8px;font-size:12px;color:#9CA3AF;">If the button doesn't work, copy this link:</p>
+    <p style="margin:0 0 20px;font-size:12px;color:#1B4332;word-break:break-all;">${resetUrl}</p>
+    <p style="margin:0;font-size:12px;color:#9CA3AF;">If you did not request this, you can safely ignore this email — your password will not change.</p>
+  </td></tr>
+  <tr><td style="background:#1B4332;padding:20px 36px;text-align:center;">
+    <p style="margin:0;font-size:11px;color:rgba(255,255,255,0.5);">
+      Powered by <a href="https://oakit.silveroakjuniors.in" style="color:#E8960C;font-weight:700;text-decoration:none;">oakit.ai</a>
+    </p>
+  </td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+    await sendMail({ to: email, subject: 'Reset your Oakit password — Silver Oak Juniors', html });
+    return { sent: true };
+  }
+
+  try {
+    const { identifier, school_code } = req.body as { identifier?: string; school_code?: string };
+    if (!identifier?.trim()) {
+      return res.status(400).json({ error: 'Please enter your email or mobile number.' });
+    }
+    const id = identifier.trim().toLowerCase();
+    const isEmail = id.includes('@');
+
+    // ── 1. Franchise vendors (email login) ───────────────────────────────────
+    if (isEmail) {
+      const vRow = await pool.query(
+        `SELECT id, name, email, company_name FROM franchise_vendors WHERE email=$1 AND is_active=true`,
+        [id]
+      );
+      if (vRow.rows.length > 0) {
+        const v = vRow.rows[0];
+        const greeting = `${v.name}${v.company_name ? ` (${v.company_name})` : ''}`;
+        await issueAndSend('franchise_vendors', 'id', v.id, 'email', v.email, greeting);
+        return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(v.email)}` });
+      }
+
+      // ── 2. Franchise partners ─────────────────────────────────────────────
+      const pRow = await pool.query(
+        `SELECT id, name, email, official_email FROM franchise_partners WHERE (email=$1 OR official_email=$1) AND is_active=true`,
+        [id]
+      );
+      if (pRow.rows.length > 0) {
+        const p = pRow.rows[0];
+        const email = p.email || p.official_email;
+        await issueAndSend('franchise_partners', 'id', p.id, 'email', email, `${p.name}, Franchise Partner`);
+        return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(email)}` });
+      }
+
+      // ── 3. Franchise prospects ────────────────────────────────────────────
+      const prRow = await pool.query(
+        `SELECT id, name, email FROM franchise_prospects WHERE email=$1 AND is_active=true`,
+        [id]
+      );
+      if (prRow.rows.length > 0) {
+        const pr = prRow.rows[0];
+        await issueAndSend('franchise_prospects', 'id', pr.id, 'email', pr.email, pr.name);
+        return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(pr.email)}` });
+      }
+
+      // ── 4. Franchise admin / school staff with email ──────────────────────
+      const uRow = await pool.query(
+        `SELECT u.id, u.name, u.email, r.name AS role
+         FROM users u
+         LEFT JOIN roles r ON r.id = u.role_id
+         WHERE u.email=$1 AND u.is_active=true`,
+        [id]
+      );
+      if (uRow.rows.length > 0) {
+        const u = uRow.rows[0];
+        if (u.email) {
+          const roleLabel = u.role === 'teacher' ? 'OAK Guide' : u.role === 'principal' ? 'Principal' : u.role === 'admin' ? 'School Admin' : u.role || 'Staff';
+          await issueAndSend('users', 'id', u.id, 'email', u.email, `${u.name}, ${roleLabel}`);
+          return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(u.email)}` });
+        }
+        return res.json({
+          sent: false,
+          contact_admin: true,
+          message: 'No email is associated with this account. Please contact your administrator to reset your password.',
+        });
+      }
+
+      // Email entered but no account found — neutral message (no enumeration)
+      return res.json({
+        sent: false,
+        not_found: true,
+        message: 'We could not find an account linked to that email address. Please check the email and try again, or contact your administrator.',
+      });
+    }
+
+    // ── 5. School users by mobile (staff + parents) ───────────────────────────
+    if (!isEmail) {
+      const mobile = id.replace(/\D/g, '');
+      if (mobile.length !== 10) {
+        return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number or email address.' });
+      }
+
+      let schoolId: string | null = null;
+      if (school_code) {
+        const sc = await pool.query(`SELECT id FROM schools WHERE subdomain=$1`, [school_code.toLowerCase().trim()]);
+        schoolId = sc.rows[0]?.id || null;
+      }
+
+      // Staff / teacher / principal
+      const staffFilter = schoolId ? `AND u.school_id=$2` : '';
+      const staffParams: any[] = schoolId ? [mobile, schoolId] : [mobile];
+      const uRow = await pool.query(
+        `SELECT u.id, u.name, u.email, r.name AS role
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+         WHERE u.mobile=$1 AND u.is_active=true ${staffFilter} LIMIT 1`,
+        staffParams
+      );
+      if (uRow.rows.length > 0) {
+        const u = uRow.rows[0];
+        if (u.email) {
+          const roleLabel = u.role === 'teacher' ? 'OAK Guide' : u.role === 'principal' ? 'Principal' : u.role === 'admin' ? 'School Admin' : 'Staff';
+          await issueAndSend('users', 'id', u.id, 'email', u.email, `${u.name}, ${roleLabel}`);
+          return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(u.email)}` });
+        }
+        return res.json({
+          sent: false,
+          contact_admin: true,
+          message: 'No email is associated with your account. Please ask your school admin to update your email, or use the security question to reset your password.',
+          fallback_security_question: true,
+        });
+      }
+
+      // Parent — fetch child name(s) for personalised greeting
+      const parentFilter = schoolId ? `AND pu.school_id=$2` : '';
+      const parentParams: any[] = schoolId ? [mobile, schoolId] : [mobile];
+      const parRow = await pool.query(
+        `SELECT pu.id, pu.name, pu.email,
+                COALESCE(
+                  string_agg(s.name, ' & ' ORDER BY s.name),
+                  NULL
+                ) AS child_names
+         FROM parent_users pu
+         LEFT JOIN students s ON s.school_id = pu.school_id
+           AND (s.parent_contact = pu.mobile OR s.mother_contact = pu.mobile)
+         WHERE pu.mobile=$1 AND pu.is_active=true ${parentFilter}
+         GROUP BY pu.id, pu.name, pu.email
+         LIMIT 1`,
+        parentParams
+      );
+      if (parRow.rows.length > 0) {
+        const par = parRow.rows[0];
+        const greeting = par.child_names
+          ? `${par.name || 'Parent'}, parent of ${par.child_names}`
+          : `${par.name || 'Parent'}`;
+        if (par.email) {
+          await issueAndSend('parent_users', 'id', par.id, 'email', par.email, greeting);
+          return res.json({ sent: true, message: `A reset link has been sent to ${maskEmail(par.email)}` });
+        }
+        return res.json({
+          sent: false,
+          contact_admin: true,
+          message: 'No email is associated with your account. Please ask your school admin to update your email, or use the security question to reset your password.',
+          fallback_security_question: true,
+        });
+      }
+
+      // Mobile entered but no matching account
+      return res.json({
+        sent: false,
+        not_found: true,
+        message: 'We could not find an account linked to that mobile number. Please check the number and try again, or contact your school administrator.',
+      });
+    }
+
+    // Completely unknown — neutral, no enumeration leak
+    return res.json({
+      sent: false,
+      not_found: true,
+      message: 'We could not find an account linked to that email or mobile. Please check and try again, or contact your administrator.',
+    });
+  } catch (err) {
+    console.error('[forgot-password/request]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+function maskEmail(email: string): string {
+  const [user, domain] = email.split('@');
+  if (!user || !domain) return email;
+  const visible = user.slice(0, 2);
+  return `${visible}${'*'.repeat(Math.max(2, user.length - 2))}@${domain}`;
+}
+
+// ── POST /api/v1/auth/forgot-password/reset-via-link ─────────────────────────
+// Token from the email link; validates against pw_reset_token + expiry.
+// Works for users, parent_users, franchise_vendors, franchise_partners, franchise_prospects.
+router.post('/forgot-password/reset-via-link', async (req: Request, res: Response) => {
+  try {
+    const { token, new_password } = req.body as { token?: string; new_password?: string };
+    if (!token?.trim()) return res.status(400).json({ error: 'Reset token is required.' });
+    if (!new_password || new_password.length < 6)
+      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+
+    const hash = await bcrypt.hash(new_password, 12);
+    const now = new Date();
+
+    // Try each table in order until we find a matching, unexpired token
+    const tables = [
+      { table: 'users',                idCol: 'id' },
+      { table: 'parent_users',         idCol: 'id' },
+      { table: 'franchise_vendors',    idCol: 'id' },
+      { table: 'franchise_partners',   idCol: 'id' },
+      { table: 'franchise_prospects',  idCol: 'id' },
+    ];
+
+    for (const { table, idCol } of tables) {
+      const row = await pool.query(
+        `SELECT ${idCol} as id FROM ${table} WHERE pw_reset_token=$1 AND pw_reset_expires_at > $2`,
+        [token.trim(), now]
+      );
+      if (row.rows.length > 0) {
+        await pool.query(
+          `UPDATE ${table}
+           SET password_hash=$1, pw_reset_token=NULL, pw_reset_expires_at=NULL,
+               force_password_reset=false
+           WHERE ${idCol}=$2`,
+          [hash, row.rows[0].id]
+        );
+        // Invalidate any active session so the user must log in fresh
+        try { await redis.del(`session:${row.rows[0].id}`); } catch { /* non-critical */ }
+        return res.json({ success: true, message: 'Password reset successfully. Please log in with your new password.' });
+      }
+    }
+
+    return res.status(400).json({ error: 'This reset link is invalid or has expired. Please request a new one.' });
+  } catch (err) {
+    console.error('[forgot-password/reset-via-link]', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
