@@ -88,16 +88,18 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
           ),
         }) as HTMLElement;
 
-        // Style to match the rest of the form
+        // Style to match the rest of the form — explicit height required for Web Component on mobile
         el.style.cssText = `
+          display: block;
           width: 100%;
+          height: 44px;
           border-radius: 12px;
-          border: 1px solid #E5E7EB;
           font-size: 14px;
           font-family: inherit;
-          outline: none;
-          --gmp-mat-color-surface: white;
+          box-sizing: border-box;
         `;
+        // Wrapper already has w-full, but make sure the shadow DOM input is visible
+        (el as any).setAttribute('placeholder', 'Search your area or address...');
 
         // Listen to place selection
         el.addEventListener('gmp-select', async (event: any) => {
@@ -180,8 +182,11 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
         Search for your address, then tap the map or drag the pin to fine-tune.
       </p>
 
-      {/* PlaceAutocompleteElement mounts here imperatively via useEffect */}
-      <div ref={acContainerRef} className="w-full" />
+      {/* PlaceAutocompleteElement mounts here — explicit min-height ensures it's visible on mobile */}
+      <div>
+        <label className="text-xs font-medium text-gray-600 block mb-1.5">Search address</label>
+        <div ref={acContainerRef} className="w-full" style={{ minHeight: 44 }} />
+      </div>
 
       {/* Map */}
       <GoogleMap
