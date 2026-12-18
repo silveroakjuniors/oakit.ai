@@ -269,7 +269,7 @@ export default function ParentTransportPage() {
                     <h3 className="text-sm font-bold text-gray-900">{a.student_name}</h3>
                     <p className="text-xs text-gray-400 mt-0.5">
                       {pending ? 'Location submitted — school will review and approve'
-                        : approved ? 'Pickup location approved — you can edit it any time'
+                        : approved ? 'The location submitted by you is approved'
                         : needsRevision ? 'Location needs changes — edit your current location'
                         : 'Tap to set your pickup location'}
                     </p>
@@ -326,7 +326,9 @@ export default function ParentTransportPage() {
                           <MapPin size={12} className="text-green-600 mt-0.5 shrink-0" />
                           <p className="text-xs text-gray-700">{loc?.formatted_address || a.location_address}</p>
                         </div>
-                        <p className="text-[11px] text-gray-500 mt-1.5">Vehicle tracking is now available on the Track Vehicle tab.</p>
+                        <p className="text-[11px] text-gray-500 mt-1.5">
+                          The location submitted by you is approved. If there is any change in your location, please update your new location using "Edit Current Location".
+                        </p>
                       </div>
                     </div>
                   </div>
