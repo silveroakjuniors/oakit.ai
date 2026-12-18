@@ -27,17 +27,23 @@ interface Suggestion { placeId: string; text: string; }
 interface Props {
   onSubmit: (lat: number, lng: number, address: string, landmark: string) => void;
   saving: boolean;
+  initialLat?: number;
+  initialLng?: number;
+  initialAddress?: string;
+  initialLandmark?: string;
 }
 
-export default function LocationPicker({ onSubmit, saving }: Props) {
+export default function LocationPicker({ onSubmit, saving, initialLat, initialLng, initialAddress, initialLandmark }: Props) {
   const { isLoaded } = useJsApiLoader({ googleMapsApiKey: API_KEY });
 
-  const [center, setCenter]           = useState(SCHOOL_CENTER);
-  const [gpsReady, setGpsReady]       = useState(false);
-  const [markerPos, setMarkerPos]     = useState<{ lat: number; lng: number } | null>(null);
-  const [address, setAddress]         = useState('');
-  const [landmark, setLandmark]       = useState('');
-  const [query, setQuery]             = useState('');
+  const [center, setCenter]           = useState(
+    initialLat != null && initialLng != null ? { lat: Number(initialLat), lng: Number(initialLng) } : SCHOOL_CENTER);
+  const [gpsReady, setGpsReady]       = useState(initialLat != null);
+  const [markerPos, setMarkerPos]     = useState<{ lat: number; lng: number } | null>(
+    initialLat != null && initialLng != null ? { lat: Number(initialLat), lng: Number(initialLng) } : null);
+  const [address, setAddress]         = useState(initialAddress || '');
+  const [landmark, setLandmark]       = useState(initialLandmark || '');
+  const [query, setQuery]             = useState(initialAddress || '');
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [searching, setSearching]     = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -45,8 +51,9 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionToken = useRef<string>(crypto.randomUUID());
 
-  // ── Get GPS before map renders ───────────────────────────────────────────────
+  // ── Get GPS before map renders (skipped when editing an existing pin) ───────
   useEffect(() => {
+    if (gpsReady) return;
     if (!navigator.geolocation) { setGpsReady(true); return; }
     navigator.geolocation.getCurrentPosition(
       pos => {

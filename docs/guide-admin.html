@@ -156,6 +156,7 @@ tr:nth-child(even) td{background:#f9fafb}
       <a href="#checklist">21. Weekly Checklist</a>
       <a href="#email">22. Email Notifications</a>
       <a href="#troubleshoot">23. Troubleshooting</a>
+      <a href="#transport">24. Transportation Module</a>
     </div>
   </aside>
 
@@ -664,6 +665,37 @@ tr:nth-child(even) td{background:#f9fafb}
 
     <h3>Parent email capture</h3>
     <p>Parents without a saved email are asked to add both parents' addresses (father and mother) the next time they log in. Teachers see a one-time popup to add their email. All of this feeds the notification system — no manual data entry needed.</p>
+
+    <h2 id="transport">24. Transportation Module</h2>
+    <p>The Transportation module manages school buses end to end: vendors, vehicles, drivers, routes with stops, enrolments, daily trips, live tracking and reports. Find it under <strong>Transportation</strong> in the admin sidebar.</p>
+
+    <h3>24.1 Setup order</h3>
+    <ol>
+      <li><strong>Vendors</strong> — add the transport operator with contact details.</li>
+      <li><strong>Vehicles</strong> — register each bus with registration number and seat capacity.</li>
+      <li><strong>Drivers</strong> — add drivers; tick "create login" to give the driver a phone login for the driver portal.</li>
+      <li><strong>Routes &amp; Stops</strong> — create the route, assign vehicle and driver, then add stops in pickup sequence with scheduled times.</li>
+      <li><strong>Enrolments</strong> — enrol students onto a route/vehicle with pickup and drop stops. Capacity is checked automatically.</li>
+      <li><strong>Trips</strong> — generate the daily morning and afternoon trips. Drivers start and complete them from their portal.</li>
+    </ol>
+
+    <h3>24.2 Location Requests — approving parent pickup pins</h3>
+    <p>Parents pin their pickup/drop location on a map in the parent portal and submit it for approval. Every submission waits for a school decision before anything changes:</p>
+    <ol>
+      <li>Open <strong>Transportation &rarr; Location Requests</strong>. The list defaults to <strong>pending</strong>; filter by approved, rejected or change requested as needed.</li>
+      <li>Each request shows the child, parent and the pinned address with a <strong>View on map</strong> link so you can check the exact spot.</li>
+      <li>Tap <strong>Review</strong>. Optionally add a note to the parent, then choose:
+        <ul>
+          <li><strong>Approve</strong> — the parent immediately sees the approved address and live vehicle tracking turns on for that child. The approved location is also attached to the child's active transport enrolment.</li>
+          <li><strong>Reject</strong> — the parent sees your note and must edit and resubmit the location.</li>
+          <li><strong>Request Change</strong> — same as reject, but phrased as a correction request; the parent uses Edit Current Location to resubmit.</li>
+        </ul>
+      </li>
+    </ol>
+    <p>While a request is pending, the parent cannot submit another one for that child — the map and the submit button stay hidden until you decide. An email with your decision is sent to the parent automatically.</p>
+
+    <h3>24.3 Live Tracking and reports</h3>
+    <p>Once a driver starts a trip from the driver portal, the bus sends GPS positions. <strong>Live Tracking</strong> shows each vehicle's latest position and how fresh it is; parents of enrolled children see the same position once their location is approved. <strong>Reports</strong> gives per-trip attendance (boarded/absent/dropped) with driver remarks, and can be resent to parents.</p>
 
     <h2 id="troubleshoot">23. Troubleshooting</h2>
     <table>

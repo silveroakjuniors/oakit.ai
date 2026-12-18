@@ -1,8 +1,16 @@
 'use client';
+/**
+ * Parent Transportation
+ * Flow: parent pins pickup location -> submitted for approval -> map hidden,
+ * "waiting for approval" shown -> admin approves -> live vehicle tracking shown.
+ */
 import { useState, useEffect } from 'react';
 import { apiGet, apiPost } from '@/lib/api';
 import { getToken } from '@/lib/auth';
-import { Bus, MapPin, CheckCircle2, Loader2, AlertTriangle, Navigation } from 'lucide-react';
+import {
+  Bus, MapPin, CheckCircle2, Loader2, AlertTriangle, Navigation,
+  Clock, ShieldCheck, MessageSquareWarning, MapPinned,
+} from 'lucide-react';
 import dynamic from 'next/dynamic';
 
 const LocationPicker = dynamic(() => import('@/components/transport/LocationPicker'), { ssr: false,
@@ -13,6 +21,13 @@ interface Assignment {
   vehicle_reg: string; driver_name: string; driver_phone: string;
   pickup_stop: string; scheduled_pickup_time: string;
   service_type: string; status: string; todays_trip_status: string;
+  location_status: string | null; location_address: string | null;
+}
+interface SubmittedLocation {
+  id: string; student_id: string; student_name: string;
+  formatted_address: string; landmark: string;
+  status: string; review_notes: string; created_at: string;
+  latitude: number; longitude: number;
 }
 interface Tracking {
   vehicle: { registration_number: string; driver_name: string; driver_phone: string; pickup_stop: string; scheduled_pickup_time: string; };
@@ -24,16 +39,32 @@ interface Tracking {
 export default function ParentTransportPage() {
   const token = getToken() || '';
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [locations, setLocations] = useState<SubmittedLocation[]>([]);
   const [tracking, setTracking] = useState<Record<string, Tracking>>({});
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'status' | 'location'>('status');
   const [locationStudentId, setLocationStudentId] = useState<string | null>(null);
   const [savingLocation, setSavingLocation] = useState(false);
-  const [locationSaved, setLocationSaved] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  function loadAssignments() {
+    return apiGet<Assignment[]>('/api/v1/parent/transport', token)
+      .then(setAssignments).catch(() => {});
+  }
+  function loadLocations() {
+    return apiGet<SubmittedLocation[]>('/api/v1/parent/transport/location', token)
+      .then(setLocations).catch(() => {});
+  }
 
   useEffect(() => {
-    apiGet<Assignment[]>('/api/v1/parent/transport', token)
-      .then(setAssignments).catch(() => {}).finally(() => setLoading(false));
+    Promise.all([loadAssignments(), loadLocations()])
+      .finally(() => setLoading(false));
+  }, [token]);
+
+  // Refresh approval state periodically so an admin approval reflects without reload
+  useEffect(() => {
+    const iv = setInterval(() => { loadAssignments(); loadLocations(); }, 30000);
+    return () => clearInterval(iv);
   }, [token]);
 
   async function loadTracking(studentId: string) {
@@ -41,24 +72,34 @@ export default function ParentTransportPage() {
     if (t) setTracking(prev => ({ ...prev, [studentId]: t }));
   }
 
+  // Poll vehicle tracking only for enrolled children whose location is approved
+  const approvedStudentIds = assignments
+    .map(a => (a.location_status === 'approved' || latestLocation(a.student_id)?.status === 'approved') ? a.student_id : null)
+    .filter(Boolean) as string[];
+
   useEffect(() => {
-    assignments.forEach(a => { if (a.status === 'active') loadTracking(a.student_id); });
-    const iv = setInterval(() => {
-      assignments.forEach(a => { if (a.status === 'active') loadTracking(a.student_id); });
-    }, 20000);
+    approvedStudentIds.forEach(loadTracking);
+    const iv = setInterval(() => { approvedStudentIds.forEach(loadTracking); }, 20000);
     return () => clearInterval(iv);
-  }, [assignments.length]);
+  }, [approvedStudentIds.join()]);
+
+  function latestLocation(studentId: string): SubmittedLocation | undefined {
+    return locations.find(l => l.student_id === studentId);
+  }
 
   async function submitLocation(studentId: string, lat: number, lng: number, address: string, landmark: string) {
     setSavingLocation(true);
+    setSubmitError('');
     try {
       await apiPost('/api/v1/parent/transport/location', {
         student_id: studentId, latitude: lat, longitude: lng,
         formatted_address: address, landmark, location_type: 'both',
       }, token);
-      setLocationSaved(true);
       setLocationStudentId(null);
-    } catch (e: any) { alert(e.message); } finally { setSavingLocation(false); }
+      await Promise.all([loadAssignments(), loadLocations()]);
+    } catch (e: any) {
+      setSubmitError(e.message || 'Could not submit location. Please try again.');
+    } finally { setSavingLocation(false); }
   }
 
   const statusLabel: Record<string, string> = {
@@ -82,7 +123,7 @@ export default function ParentTransportPage() {
         {(['status','location'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors ${tab === t ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>
-            {t === 'status' ? 'Live Status' : 'Set Pickup Location'}
+            {t === 'status' ? 'Track Vehicle' : 'Pickup Location'}
           </button>
         ))}
       </div>
@@ -99,13 +140,16 @@ export default function ParentTransportPage() {
           {assignments.map(a => {
             const tr = tracking[a.student_id];
             const studentStatus = tr?.student_status?.event_type;
+            const locApproved = a.location_status === 'approved' || latestLocation(a.student_id)?.status === 'approved';
+            const locPending = a.location_status === 'pending' || latestLocation(a.student_id)?.status === 'pending';
+            const loc = latestLocation(a.student_id);
             return (
               <div key={a.student_id} className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
                 <div className="px-5 py-4 border-b border-gray-100">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-gray-900">{a.student_name}</h3>
                     <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${a.status === 'active' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-                      {a.status}
+                      {a.status || 'not enrolled'}
                     </span>
                   </div>
                   <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
@@ -133,8 +177,8 @@ export default function ParentTransportPage() {
                   </div>
                 )}
 
-                {/* Vehicle location */}
-                {tr?.location && (
+                {/* Vehicle tracking — only after the pickup location is approved */}
+                {locApproved && tr?.location && (
                   <div className="px-5 py-3 border-t border-gray-100">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -162,9 +206,36 @@ export default function ParentTransportPage() {
                     )}
                   </div>
                 )}
-                {!tr?.location && a.status === 'active' && (
+                {locApproved && !tr?.location && a.status === 'active' && (
                   <div className="px-5 py-3 border-t border-gray-100">
                     <p className="text-xs text-gray-400">Vehicle location not available yet. Trip may not have started.</p>
+                  </div>
+                )}
+
+                {/* Location not approved yet — tracking stays hidden */}
+                {!locApproved && (a.status === 'active' || locPending) && (
+                  <div className="px-5 py-4 border-t border-gray-100 bg-amber-50/60">
+                    <div className="flex items-start gap-3">
+                      {locPending
+                        ? <Clock size={15} className="text-amber-500 shrink-0 mt-0.5" />
+                        : <MapPinned size={15} className="text-amber-500 shrink-0 mt-0.5" />}
+                      <div className="flex-1">
+                        <p className="text-xs font-semibold text-gray-800">
+                          {locPending ? 'Waiting for approval' : 'Live tracking is not enabled yet'}
+                        </p>
+                        <p className="text-[11px] text-gray-500 mt-0.5">
+                          {locPending
+                            ? 'Your pickup location has been submitted and is awaiting school approval. Vehicle tracking starts once it is approved.'
+                            : 'Set your pickup location and get it approved by the school to enable vehicle tracking.'}
+                        </p>
+                        {!locPending && (
+                          <button onClick={() => setTab('location')}
+                            className="mt-2 px-3 py-1.5 rounded-xl text-white text-[11px] font-semibold" style={{ background: '#1B4332' }}>
+                            Set Pickup Location
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -175,36 +246,124 @@ export default function ParentTransportPage() {
 
       {tab === 'location' && (
         <div className="space-y-4">
-          {locationSaved && (
-            <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3 flex items-center gap-2 text-sm text-green-700">
-              <CheckCircle2 size={15} /> Location submitted for approval. You will be notified once it is reviewed.
+          {submitError && (
+            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center gap-2 text-sm text-red-700">
+              <AlertTriangle size={15} /> {submitError}
             </div>
           )}
-          <p className="text-xs text-gray-500">Select the child and drop a pin at your pickup/drop location. The school will review and approve it.</p>
+          <p className="text-xs text-gray-500">
+            Select the child and drop a pin at your pickup/drop location. The school will review and approve it.
+            Vehicle tracking becomes available once the location is approved.
+          </p>
 
-          {assignments.map(a => (
-            <div key={a.student_id} className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-              <div className="px-5 py-4 flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">{a.student_name}</h3>
-                  <p className="text-xs text-gray-400 mt-0.5">Tap to set/update pickup location</p>
+          {assignments.map(a => {
+            const loc = latestLocation(a.student_id);
+            const pending = loc?.status === 'pending' || a.location_status === 'pending';
+            const approved = loc?.status === 'approved' || a.location_status === 'approved';
+            const needsRevision = loc && ['rejected', 'change_requested'].includes(loc.status);
+
+            return (
+              <div key={a.student_id} className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+                <div className="px-5 py-4 flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900">{a.student_name}</h3>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {pending ? 'Location submitted — school will review and approve'
+                        : approved ? 'Pickup location approved — you can edit it any time'
+                        : needsRevision ? 'Location needs changes — edit your current location'
+                        : 'Tap to set your pickup location'}
+                    </p>
+                  </div>
+                  {approved && (
+                    <div className="flex gap-2 shrink-0">
+                      <button onClick={() => setLocationStudentId(locationStudentId === a.student_id ? null : a.student_id)}
+                        className="px-4 py-2 rounded-xl border border-gray-200 text-gray-700 text-xs font-semibold">
+                        {locationStudentId === a.student_id ? 'Cancel' : 'Edit Current Location'}
+                      </button>
+                      <button onClick={() => setTab('status')}
+                        className="px-4 py-2 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5" style={{ background: '#1B4332' }}>
+                        <Navigation size={12} /> Track Vehicle
+                      </button>
+                    </div>
+                  )}
+                  {!pending && !approved && (
+                    <button onClick={() => setLocationStudentId(locationStudentId === a.student_id ? null : a.student_id)}
+                      className="px-4 py-2 rounded-xl text-white text-xs font-semibold shrink-0" style={{ background: '#1B4332' }}>
+                      {locationStudentId === a.student_id ? 'Cancel' : (needsRevision || loc ? 'Edit Current Location' : 'Set Location')}
+                    </button>
+                  )}
                 </div>
-                <button onClick={() => setLocationStudentId(locationStudentId === a.student_id ? null : a.student_id)}
-                  className="px-4 py-2 rounded-xl text-white text-xs font-semibold" style={{ background: '#1B4332' }}>
-                  {locationStudentId === a.student_id ? 'Cancel' : 'Set Location'}
-                </button>
+
+                {/* Waiting for approval — map widget hidden */}
+                {pending && loc && (
+                  <div className="border-t border-gray-100 px-5 py-4 bg-amber-50/60">
+                    <div className="flex items-start gap-3">
+                      <Clock size={16} className="text-amber-500 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <p className="text-xs font-bold text-gray-800">Waiting for approval</p>
+                        <p className="text-[11px] text-gray-500 mt-0.5">
+                          Submitted on {new Date(loc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · {new Date(loc.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}
+                        </p>
+                        <div className="flex items-start gap-1.5 mt-2">
+                          <MapPin size={12} className="text-green-600 mt-0.5 shrink-0" />
+                          <p className="text-xs text-gray-700">{loc.formatted_address || `${Number(loc.latitude).toFixed(5)}, ${Number(loc.longitude).toFixed(5)}`}</p>
+                        </div>
+                        {loc.landmark && <p className="text-[11px] text-gray-400 mt-0.5">Landmark: {loc.landmark}</p>}
+                        <p className="text-[11px] text-gray-400 mt-2">The school is reviewing this location. You will be notified once it is approved.</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Approved — show confirmation, no map widget */}
+                {approved && (loc || a.location_address) && (
+                  <div className="border-t border-gray-100 px-5 py-4 bg-green-50/60">
+                    <div className="flex items-start gap-3">
+                      <ShieldCheck size={16} className="text-green-600 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <p className="text-xs font-bold text-gray-800">Location approved</p>
+                        <div className="flex items-start gap-1.5 mt-1.5">
+                          <MapPin size={12} className="text-green-600 mt-0.5 shrink-0" />
+                          <p className="text-xs text-gray-700">{loc?.formatted_address || a.location_address}</p>
+                        </div>
+                        <p className="text-[11px] text-gray-500 mt-1.5">Vehicle tracking is now available on the Track Vehicle tab.</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Rejected / change requested — show school note and allow re-submission */}
+                {needsRevision && loc && (
+                  <div className="border-t border-gray-100 px-5 py-4 bg-blue-50/50">
+                    <div className="flex items-start gap-3">
+                      <MessageSquareWarning size={16} className="text-blue-500 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <p className="text-xs font-bold text-gray-800">
+                          {loc.status === 'rejected' ? 'Location rejected' : 'School requested a change'}
+                        </p>
+                        {loc.review_notes && <p className="text-[11px] text-gray-600 mt-1">Note from school: {loc.review_notes}</p>}
+                        <p className="text-[11px] text-gray-400 mt-1">Use "Edit Current Location" to submit a corrected location.</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Map widget only while setting or editing a location — never while a submission is pending */}
+                {locationStudentId === a.student_id && !pending && (
+                  <div className="border-t border-gray-100 p-4">
+                    <LocationPicker
+                      onSubmit={(lat, lng, address, landmark) => submitLocation(a.student_id, lat, lng, address, landmark)}
+                      saving={savingLocation}
+                      initialLat={loc?.latitude}
+                      initialLng={loc?.longitude}
+                      initialAddress={loc?.formatted_address}
+                      initialLandmark={loc?.landmark}
+                    />
+                  </div>
+                )}
               </div>
-
-              {locationStudentId === a.student_id && (
-                <div className="border-t border-gray-100 p-4">
-                  <LocationPicker
-                    onSubmit={(lat, lng, address, landmark) => submitLocation(a.student_id, lat, lng, address, landmark)}
-                    saving={savingLocation}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
