@@ -5,6 +5,7 @@ import Link from 'next/link';
 const NAV = [
   { href: '/admin/transport',           label: 'Dashboard' },
   { href: '/admin/transport/enrolments',label: 'Enrolments' },
+  { href: '/admin/transport/fees',       label: 'Fees' },
   { href: '/admin/transport/locations', label: 'Location Requests' },
   { href: '/admin/transport/routes',    label: 'Routes & Stops' },
   { href: '/admin/transport/vehicles',  label: 'Vehicles' },

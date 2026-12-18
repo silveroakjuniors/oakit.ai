@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transport Module — Teacher Testing Guide</title>
+<style>
+  :root { --brand: #1B4332; --accent: #E8960C; }
+  body { font-family: Inter, 'SF Pro Display', system-ui, sans-serif; margin: 0; background: #f6f7f6; color: #1f2937; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { color: var(--brand); font-size: 26px; margin: 0 0 4px; }
+  h2 { color: var(--brand); font-size: 18px; margin: 34px 0 10px; border-bottom: 2px solid #e5e7eb; padding-bottom: 6px; }
+  h3 { font-size: 15px; margin: 18px 0 6px; color: #111827; }
+  p, li { font-size: 14px; line-height: 1.6; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
+  th { background: var(--brand); color: #fff; text-align: left; font-size: 12px; padding: 10px 12px; }
+  td { border-top: 1px solid #eef0ef; font-size: 13px; padding: 10px 12px; vertical-align: top; }
+  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 18px 20px; margin: 14px 0; }
+  .note { border-left: 4px solid var(--accent); background: #fffaf0; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin: 12px 0; }
+  code { background: #f1f5f4; border: 1px solid #e2e8e5; padding: 1px 6px; border-radius: 6px; font-size: 12.5px; }
+  ol li { margin-bottom: 6px; }
+</style>
+</head>
+<body><div class="wrap">
+  <h1>Transport Module — Teacher Testing Guide</h1>
+  <p>SOJS transport testing assignments. Each teacher listed below logs in to the parent portal with the paired parent login and tests the full transport flow for that child. No teacher accounts are created or moved — this is a login mapping only.</p>
+
+  <h2>1. Login assignments (teacher &rarr; parent)</h2>
+  <p>Portal: <code>https://oakit.silveroakjuniors.in/login</code> &middot; School code: <code>sojs</code> &middot; Login ID: the parent mobile below &middot; Password: as listed.</p>
+  <table>
+    <thead><tr><th>Teacher (SOJ)</th><th>Parent login ID</th><th>Password</th><th>Child (class)</th><th>Route</th><th>Vehicle</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Aishwarya </td>
+        <td>9008166243</td>
+        <td>Test@1234</td>
+        <td>Nihit (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Deepa</td>
+        <td>9008166252</td>
+        <td>Test@1234</td>
+        <td>Nihit (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Deepa L</td>
+        <td>9800000004</td>
+        <td>Test@1234</td>
+        <td>Aarav Kapoor (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Joselin </td>
+        <td>9800000005</td>
+        <td>Test@1234</td>
+        <td>Priya Nair (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Madhavi</td>
+        <td>9900000001</td>
+        <td>Test@1234</td>
+        <td>Aarav Sharma (Play Group)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Mahalakshmi </td>
+        <td>9900000002</td>
+        <td>Test@1234</td>
+        <td>Ishaan Mehta (Nursery)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Mary</td>
+        <td>9900000003</td>
+        <td>Test@1234</td>
+        <td>Riya Verma (LKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+      <tr>
+        <td>Pradeepa </td>
+        <td>9900000004</td>
+        <td>Test@1234</td>
+        <td>Advait Sharma (UKG)</td>
+        <td>Local</td>
+        <td>ka01aa0123</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="note">These parent passwords have been reset for testing. Real parents keep using their own credentials — only the accounts above now use the listed test password.</div>
+
+  <h2>2. Parent-side flow (each teacher, as the parent)</h2>
+  <ol>
+    <li>Log in with the school code, parent login ID and password above. You land in the parent portal.</li>
+    <li>Open <strong>Transportation</strong> &rarr; <strong>Pickup Location</strong> tab &rarr; <strong>Set Location</strong>. Drop the pin at your home/area and submit for approval.</li>
+    <li>While pending, the Track Vehicle tab hides live tracking and explains why.</li>
+    <li>After the admin approves (section 3), reopen Transportation &rarr; <strong>Track Vehicle</strong>: the embedded map shows the moving bus marker, the destination pin, and the amber route line. No Google Maps window opens.</li>
+    <li>Open <strong>Fees</strong>. Transport appears as its own line item once the admin generates transport charges (section 4).</li>
+    <li>In Fees &rarr; <strong>Payment History</strong>: a cash payment shows a <strong>Final Receipt</strong> link. A UPI/online/bank payment shows the provisional notice instead — <em>“Provisional — not the final receipt. The amount paid is not reconciled yet.”</em> The final receipt appears only after reconciliation.</li>
+  </ol>
+
+  <h2>3. Admin-side flow (school admin runs this)</h2>
+  <ol>
+    <li>Log in to the admin portal &rarr; <strong>Transportation &rarr; Location Requests</strong>. Approve each submitted parent location. Approved parents immediately get live tracking.</li>
+    <li><strong>Routes &amp; Stops</strong>: confirm the route has <strong>To (School)</strong> latitude/longitude filled so the morning map shows the school pin.</li>
+    <li>Driver portal for the live-map test: <code>https://oakit.silveroakjuniors.in/transport/login</code> with school code <code>sojs</code>, driver login ID <code>9910000000</code>, password <code>Driver@1234</code>. Start the trip (browser asks for location — allow it), keep the tab open, and the parent map follows the bus.</li>
+  </ol>
+
+  <h2>4. Transport fee test flow (admin)</h2>
+  <ol>
+    <li><strong>Transportation &rarr; Fees &rarr; Add Fee Plan</strong>: create a monthly plan (e.g. Rs 2,500) and optionally a quarterly or yearly plan. A route-specific plan overrides the school default for that route.</li>
+    <li>Use <strong>Generate charges</strong> with the frequency and period start. Every active enrolment gets the full-period amount — a child who joined mid-month is still charged the full month.</li>
+    <li>Optional: apply the single <strong>Concession</strong> on a charge (amount + reason). It reduces the parent’s outstanding balance and shows on the parent invoice.</li>
+    <li><strong>Record Payment</strong> on a charge: cash releases the final receipt immediately; UPI/online/bank records the payment and the parent only sees the provisional disclaimer until reconciliation.</li>
+    <li>Reconcile the non-cash payment in the financial module (<strong>Fees &rarr; Reconciliation</strong>). After reconciliation the parent’s Payment History switches to a <strong>Final Receipt</strong> link.</li>
+  </ol>
+
+  <h2>5. What to verify</h2>
+  <div class="card">
+    <ul>
+      <li>Parent sees only the in-app tracking map — no external Google Maps links anywhere.</li>
+      <li>Bus marker animates and the map follows it while the driver trip is running with GPS on.</li>
+      <li>Destination pin: school in the morning, the child’s approved drop location in the afternoon.</li>
+      <li>Transport fee line item appears in the parent Fees tab after generation.</li>
+      <li>Provisional receipt disclaimer appears for unreconciled payments; final receipt only after reconciliation.</li>
+    </ul>
+  </div>
+</div></body>
+</html>
