@@ -1,14 +1,17 @@
 'use client';
 /**
- * LocationPicker — Google Maps, no deprecated Places widgets.
- * Address search uses the Geocoding API (a simple fetch call).
- * Parent can also tap the map to drop a pin or drag to fine-tune.
+ * LocationPicker — Google Maps, new Places API (PlaceAutocompleteElement).
+ * - Uses google.maps.importLibrary("places") — no legacy Autocomplete class
+ * - Restricts suggestions to India, biased toward Bengaluru
+ * - gmp-select event fetches location + formattedAddress + displayName
+ * - Map click / marker drag triggers Geocoding API reverse-geocode
+ * - Map viewport restricted to ~20km box around Seegehalli, Bengaluru
  */
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { GoogleMap, Marker, useJsApiLoader } from '@react-google-maps/api';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
-// NO 'places' library — avoids all deprecated widget warnings
+// No 'places' library in useJsApiLoader — we import it dynamically ourselves
 const LIBRARIES: never[] = [];
 
 const SCHOOL_CENTER = { lat: 12.9850, lng: 77.6450 }; // Seegehalli, Bengaluru
@@ -19,6 +22,12 @@ const SCHOOL_BOUNDS = {
   west:  SCHOOL_CENTER.lng - 0.22,
 };
 const MAP_STYLE = { width: '100%', height: '300px', borderRadius: '12px', overflow: 'hidden' };
+
+// Bengaluru bounding box for autocomplete bias
+const BLR_BOUNDS = {
+  south: 12.834, west: 77.460,
+  north: 13.140, east: 77.780,
+};
 
 interface Props {
   onSubmit: (lat: number, lng: number, address: string, landmark: string) => void;
@@ -34,11 +43,82 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
   const [center, setCenter]       = useState(SCHOOL_CENTER);
   const [markerPos, setMarkerPos] = useState<{ lat: number; lng: number } | null>(null);
   const [address, setAddress]     = useState('');
-  const [searchText, setSearchText] = useState('');
   const [landmark, setLandmark]   = useState('');
-  const [searching, setSearching] = useState(false);
-  const mapRef = useRef<google.maps.Map | null>(null);
+  const mapRef        = useRef<google.maps.Map | null>(null);
+  const acContainerRef = useRef<HTMLDivElement | null>(null);
+  const acElementRef   = useRef<any>(null); // PlaceAutocompleteElement instance
 
+  // ── Mount PlaceAutocompleteElement once Maps JS API is loaded ───────────────
+  useEffect(() => {
+    if (!isLoaded || !acContainerRef.current || acElementRef.current) return;
+
+    (async () => {
+      try {
+        // Dynamically import the new Places library
+        const { PlaceAutocompleteElement } = await (window as any).google.maps.importLibrary('places') as any;
+
+        const el = new PlaceAutocompleteElement({
+          includedRegionCodes: ['in'],
+          locationBias: new google.maps.LatLngBounds(
+            new google.maps.LatLng(BLR_BOUNDS.south, BLR_BOUNDS.west),
+            new google.maps.LatLng(BLR_BOUNDS.north, BLR_BOUNDS.east)
+          ),
+          locationRestriction: new google.maps.LatLngBounds(
+            new google.maps.LatLng(BLR_BOUNDS.south, BLR_BOUNDS.west),
+            new google.maps.LatLng(BLR_BOUNDS.north, BLR_BOUNDS.east)
+          ),
+        }) as HTMLElement;
+
+        // Style to match the rest of the form
+        el.style.cssText = `
+          width: 100%;
+          border-radius: 12px;
+          border: 1px solid #E5E7EB;
+          font-size: 14px;
+          font-family: inherit;
+          outline: none;
+          --gmp-mat-color-surface: white;
+        `;
+
+        // Listen to place selection
+        el.addEventListener('gmp-select', async (event: any) => {
+          try {
+            const placePrediction = event.placePrediction;
+            if (!placePrediction) return;
+
+            const place = placePrediction.toPlace();
+            await place.fetchFields({ fields: ['location', 'formattedAddress', 'displayName'] });
+
+            const loc = place.location;
+            if (!loc) return;
+
+            const pos = { lat: loc.lat(), lng: loc.lng() };
+            setMarkerPos(pos);
+            setCenter(pos);
+            mapRef.current?.panTo(pos);
+            setAddress(place.formattedAddress || place.displayName?.text || '');
+          } catch (err) {
+            console.error('[PlaceAutocompleteElement gmp-select]', err);
+          }
+        });
+
+        acContainerRef.current!.appendChild(el);
+        acElementRef.current = el;
+      } catch (err) {
+        console.error('[PlaceAutocompleteElement init]', err);
+      }
+    })();
+
+    return () => {
+      // Cleanup on unmount
+      if (acElementRef.current && acContainerRef.current) {
+        try { acContainerRef.current.removeChild(acElementRef.current); } catch {}
+        acElementRef.current = null;
+      }
+    };
+  }, [isLoaded]);
+
+  // ── Map setup ────────────────────────────────────────────────────────────────
   const onMapLoad = useCallback((map: google.maps.Map) => {
     mapRef.current = map;
     if (navigator.geolocation) {
@@ -54,31 +134,7 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
     map.setOptions({ restriction: { latLngBounds: SCHOOL_BOUNDS, strictBounds: false }, minZoom: 11 });
   }, []);
 
-  // Geocode a typed address string → move pin to result
-  async function searchAddress() {
-    if (!searchText.trim()) return;
-    setSearching(true);
-    try {
-      const geocoder = new google.maps.Geocoder();
-      const result = await geocoder.geocode({
-        address: searchText + ', Bengaluru, Karnataka, India',
-        bounds: SCHOOL_BOUNDS,
-      });
-      if (result.results[0]?.geometry?.location) {
-        const loc = result.results[0].geometry.location;
-        const pos = { lat: loc.lat(), lng: loc.lng() };
-        setMarkerPos(pos);
-        setCenter(pos);
-        mapRef.current?.panTo(pos);
-        setAddress(result.results[0].formatted_address);
-      } else {
-        alert('Address not found. Try a more specific address or tap on the map.');
-      }
-    } catch { alert('Could not search address. Please tap on the map instead.'); }
-    finally { setSearching(false); }
-  }
-
-  // Tap on map → drop pin
+  // ── Map click → drop pin ──────────────────────────────────────────────────
   const onMapClick = useCallback((e: google.maps.MapMouseEvent) => {
     if (!e.latLng) return;
     const pos = { lat: e.latLng.lat(), lng: e.latLng.lng() };
@@ -86,7 +142,7 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
     reverseGeocode(pos.lat, pos.lng);
   }, []);
 
-  // Drag pin → update address
+  // ── Drag pin → update address ─────────────────────────────────────────────
   const onMarkerDrag = useCallback((e: google.maps.MapMouseEvent) => {
     if (!e.latLng) return;
     const pos = { lat: e.latLng.lat(), lng: e.latLng.lng() };
@@ -97,7 +153,7 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
   async function reverseGeocode(lat: number, lng: number) {
     try {
       const r = await new google.maps.Geocoder().geocode({ location: { lat, lng } });
-      if (r.results[0]) { setAddress(r.results[0].formatted_address); setSearchText(r.results[0].formatted_address); }
+      if (r.results[0]) setAddress(r.results[0].formatted_address);
     } catch {}
   }
 
@@ -109,31 +165,12 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-gray-500">Type your area/address and click Search, or tap the map to drop a pin. Drag the pin to fine-tune.</p>
+      <p className="text-xs text-gray-500">
+        Search for your address, then tap the map or drag the pin to fine-tune.
+      </p>
 
-      {/* Address search using Geocoding API — no deprecated widgets */}
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            value={searchText}
-            onChange={e => setSearchText(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') searchAddress(); }}
-            placeholder="e.g. Seegehalli, Whitefield, Marathahalli..."
-            className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-green-100"
-          />
-        </div>
-        <button
-          onClick={searchAddress}
-          disabled={searching || !searchText.trim()}
-          className="px-4 py-2.5 rounded-xl text-white text-xs font-semibold disabled:opacity-50 shrink-0 flex items-center gap-1.5"
-          style={{ background: '#1B4332' }}
-        >
-          {searching ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
-          {searching ? '...' : 'Search'}
-        </button>
-      </div>
+      {/* PlaceAutocompleteElement mounts here imperatively via useEffect */}
+      <div ref={acContainerRef} className="w-full" />
 
       {/* Map */}
       <GoogleMap
@@ -154,6 +191,7 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
         )}
       </GoogleMap>
 
+      {/* Confirmed location */}
       {markerPos && (
         <div className="bg-green-50 border border-green-200 rounded-xl px-3 py-2.5">
           <p className="text-[10px] font-semibold text-green-700 uppercase tracking-wide mb-0.5">Pin location</p>
@@ -161,6 +199,7 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
         </div>
       )}
 
+      {/* Landmark */}
       {markerPos && (
         <input
           type="text"
@@ -171,17 +210,22 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
         />
       )}
 
+      {/* Submit */}
       <button
         onClick={() => markerPos && onSubmit(markerPos.lat, markerPos.lng, address, landmark)}
         disabled={saving || !markerPos}
         className="w-full py-3 rounded-xl text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2"
         style={{ background: '#1B4332' }}
       >
-        {saving ? <><Loader2 size={14} className="animate-spin" /> Submitting...</> : 'Submit for Approval'}
+        {saving
+          ? <><Loader2 size={14} className="animate-spin" /> Submitting...</>
+          : 'Submit for Approval'}
       </button>
 
       {!markerPos && (
-        <p className="text-xs text-gray-400 text-center">Search an address or tap on the map to place your pin</p>
+        <p className="text-xs text-gray-400 text-center">
+          Select from the search results or tap anywhere on the map to place your pin
+        </p>
       )}
     </div>
   );
