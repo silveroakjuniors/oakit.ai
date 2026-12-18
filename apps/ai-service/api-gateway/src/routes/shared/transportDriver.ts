@@ -25,9 +25,9 @@ router.post('/login', loginThrottle, async (req: Request, res: Response) => {
     const { school_code, mobile, password } = req.body;
     if (!mobile || !password) return res.status(400).json({ error: 'mobile and password are required' });
 
-    // Resolve school_id from school_code
+    // Resolve school_id from school_code (schools is keyed by subdomain)
     const schoolRow = await pool.query(
-      `SELECT id FROM schools WHERE LOWER(code)=LOWER($1)`,
+      `SELECT id FROM schools WHERE LOWER(subdomain)=LOWER($1)`,
       [school_code || '']
     );
     if (!schoolRow.rows.length) return res.status(401).json({ error: 'Invalid school code' });
