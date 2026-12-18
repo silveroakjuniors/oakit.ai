@@ -367,7 +367,7 @@ router.delete('/routes/:id/stops/:stopId', async (req: Request, res: Response) =
 router.get('/location-requests', async (req: Request, res: Response) => {
   try {
     const { status } = req.query as { status?: string };
-    let q = `SELECT pl.*, st.name AS student_name, pu.name AS parent_name, pu.phone AS parent_phone
+    let q = `SELECT pl.*, st.name AS student_name, pu.name AS parent_name, pu.mobile AS parent_phone
              FROM transport_parent_locations pl
              JOIN students st ON st.id = pl.student_id
              LEFT JOIN parent_users pu ON pu.id = pl.parent_id
@@ -393,6 +393,17 @@ router.patch('/location-requests/:id', async (req: Request, res: Response) => {
       [status, review_notes||null, req.user!.id, req.params.id, sid(req)]
     );
     if (!r.rows.length) return res.status(404).json({ error: 'Not found' });
+
+    // On approval, attach the approved location to the student's active transport
+    // assignment so enrolment records and route planning carry the parent's pin.
+    if (status === 'approved') {
+      await pool.query(
+        `UPDATE transport_student_assignments
+           SET pickup_location_id=$1, drop_location_id=$1, updated_at=now()
+         WHERE student_id=$2 AND school_id=$3 AND status='active'`,
+        [r.rows[0].id, r.rows[0].student_id, sid(req)]
+      );
+    }
     // Fire-and-forget email to parent
     if (r.rows[0].parent_id) {
       setImmediate(async () => {

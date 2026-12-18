@@ -93,7 +93,7 @@ export default function LocationRequestsPage() {
                     <a href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=18`}
                       target="_blank" rel="noopener noreferrer"
                       className="text-xs text-blue-600 hover:underline mt-1 inline-block">
-                      View on map ({loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)})
+                      View on map ({Number(loc.latitude).toFixed(5)}, {Number(loc.longitude).toFixed(5)})
                     </a>
                   )}
                   <p className="text-[10px] text-gray-400 mt-1">{new Date(loc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>

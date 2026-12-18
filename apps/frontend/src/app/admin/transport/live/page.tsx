@@ -110,7 +110,7 @@ export default function LiveTrackingPage() {
                     <p><span className="text-gray-400">Driver: </span><span className="font-semibold">{v.driver_name || '—'}</span></p>
                     <p><span className="text-gray-400">Route: </span><span className="font-semibold">{v.route_name || '—'}</span></p>
                     <p><span className="text-gray-400">Speed: </span><span className="font-semibold">{v.speed ? `${v.speed} km/h` : '—'}</span></p>
-                    <p><span className="text-gray-400">Lat/Lng: </span><span className="font-semibold">{v.latitude?.toFixed(5)}, {v.longitude?.toFixed(5)}</span></p>
+                    <p><span className="text-gray-400">Lat/Lng: </span><span className="font-semibold">{Number(v.latitude).toFixed(5)}, {Number(v.longitude).toFixed(5)}</span></p>
                   </div>
                 </div>
               );

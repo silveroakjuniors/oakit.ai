@@ -15,6 +15,17 @@ import { jwtVerify, forceResetGuard, schoolScope, roleGuard } from '../../middle
 const router = Router();
 router.use(jwtVerify, forceResetGuard, schoolScope, roleGuard('parent'));
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
+// parent_student_links has no `id` column — selecting it throws 42703 and turns
+// every ownership check into a silent 500. Always check existence with `SELECT 1`.
+async function parentOwnsStudent(parent_id: string, student_id: string): Promise<boolean> {
+  const r = await pool.query(
+    'SELECT 1 FROM parent_student_links WHERE parent_id=$1 AND student_id=$2',
+    [parent_id, student_id]
+  );
+  return r.rows.length > 0;
+}
+
 function parentId(req: Request): string { return req.user!.user_id!; }
 
 // GET / — transport summary for all linked children
@@ -28,6 +39,13 @@ router.get('/', async (req: Request, res: Response) => {
               td.name AS driver_name, td.phone AS driver_phone,
               ps.stop_name AS pickup_stop, ps.scheduled_pickup_time,
               ds.stop_name AS drop_stop, ds.scheduled_drop_time,
+              -- Latest parent-submitted location for this student (approval state)
+              (SELECT pl.status FROM transport_parent_locations pl
+               WHERE pl.student_id = st.id AND pl.is_current = true
+               ORDER BY pl.created_at DESC LIMIT 1) AS location_status,
+              (SELECT pl.formatted_address FROM transport_parent_locations pl
+               WHERE pl.student_id = st.id AND pl.is_current = true
+               ORDER BY pl.created_at DESC LIMIT 1) AS location_address,
               -- Today's trip status
               (SELECT status FROM transport_trips tt
                WHERE tt.route_id=tsa.route_id AND tt.trip_date=CURRENT_DATE
@@ -44,7 +62,7 @@ router.get('/', async (req: Request, res: Response) => {
       [parentId(req)]
     );
     return res.json(r.rows);
-  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+  } catch (err) { console.error('[parent/transport]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // POST /location — submit a pickup/drop location request
@@ -56,11 +74,9 @@ router.post('/location', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'student_id, latitude and longitude are required' });
     }
     // Verify parent is linked to student
-    const link = await pool.query(
-      'SELECT id FROM parent_student_links WHERE parent_id=$1 AND student_id=$2',
-      [parentId(req), student_id]
-    );
-    if (!link.rows.length) return res.status(403).json({ error: 'Not authorized for this student' });
+    if (!(await parentOwnsStudent(parentId(req), student_id))) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     // Version control: get latest version number for this student+parent+type
     const latest = await pool.query(
@@ -79,14 +95,14 @@ router.post('/location', async (req: Request, res: Response) => {
     const r = await pool.query(
       `INSERT INTO transport_parent_locations
          (school_id, student_id, parent_id, latitude, longitude, formatted_address, landmark,
-          pickup_instructions, drop_instructions, location_type, version, is_current)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true) RETURNING *`,
+          pickup_instructions, drop_instructions, location_type, status, version, is_current)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,true) RETURNING *`,
       [req.user!.school_id, student_id, parentId(req), latitude, longitude,
        formatted_address||null, landmark||null, pickup_instructions||null,
        drop_instructions||null, location_type||'both', nextVersion]
     );
     return res.status(201).json(r.rows[0]);
-  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+  } catch (err) { console.error('[parent/transport]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // GET /location — my submitted locations
@@ -96,11 +112,12 @@ router.get('/location', async (req: Request, res: Response) => {
       `SELECT pl.*, st.name AS student_name
        FROM transport_parent_locations pl
        JOIN students st ON st.id=pl.student_id
-       WHERE pl.parent_id=$1 ORDER BY pl.created_at DESC`,
+       WHERE pl.parent_id=$1 AND pl.is_current=true
+       ORDER BY pl.created_at DESC`,
       [parentId(req)]
     );
     return res.json(r.rows);
-  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+  } catch (err) { console.error('[parent/transport]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // GET /tracking?student_id= — live vehicle location (own child only)
@@ -110,11 +127,9 @@ router.get('/tracking', async (req: Request, res: Response) => {
     if (!student_id) return res.status(400).json({ error: 'student_id is required' });
 
     // Verify parent is linked to student
-    const link = await pool.query(
-      'SELECT id FROM parent_student_links WHERE parent_id=$1 AND student_id=$2',
-      [parentId(req), student_id]
-    );
-    if (!link.rows.length) return res.status(403).json({ error: 'Not authorized for this student' });
+    if (!(await parentOwnsStudent(parentId(req), student_id))) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     // Get the vehicle assigned to this student
     const assignment = await pool.query(
@@ -168,7 +183,7 @@ router.get('/tracking', async (req: Request, res: Response) => {
       stale: loc.rows[0] ? loc.rows[0].seconds_since_update > 120 : true,
       student_status: todayEvent.rows[0] || null,
     });
-  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+  } catch (err) { console.error('[parent/transport]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // GET /history?student_id=&from=&to= — trip history
@@ -176,8 +191,7 @@ router.get('/history', async (req: Request, res: Response) => {
   try {
     const { student_id, from, to } = req.query as Record<string, string>;
     if (!student_id) return res.status(400).json({ error: 'student_id is required' });
-    const link = await pool.query('SELECT id FROM parent_student_links WHERE parent_id=$1 AND student_id=$2', [parentId(req), student_id]);
-    if (!link.rows.length) return res.status(403).json({ error: 'Not authorized' });
+    if (!(await parentOwnsStudent(parentId(req), student_id))) return res.status(403).json({ error: 'Not authorized' });
 
     const today = new Date().toISOString().split('T')[0];
     const r = await pool.query(
@@ -194,7 +208,7 @@ router.get('/history', async (req: Request, res: Response) => {
       [student_id, req.user!.school_id, from || today, to || today]
     );
     return res.json(r.rows);
-  } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
+  } catch (err) { console.error('[parent/transport]', err); return res.status(500).json({ error: 'Internal server error' }); }
 });
 
 export default router;
