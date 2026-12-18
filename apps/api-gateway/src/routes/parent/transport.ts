@@ -135,7 +135,8 @@ router.get('/tracking', async (req: Request, res: Response) => {
     const assignment = await pool.query(
       `SELECT tsa.vehicle_id, tsa.route_id, rt.name AS route_name,
               tv.registration_number, td.name AS driver_name, td.phone AS driver_phone,
-              ps.stop_name AS pickup_stop, ps.scheduled_pickup_time
+              ps.stop_name AS pickup_stop, ps.scheduled_pickup_time,
+              rt.start_latitude, rt.start_longitude, rt.end_latitude, rt.end_longitude
        FROM transport_student_assignments tsa
        JOIN transport_vehicles tv ON tv.id=tsa.vehicle_id
        LEFT JOIN transport_routes rt ON rt.id=tsa.route_id
@@ -160,6 +161,45 @@ router.get('/tracking', async (req: Request, res: Response) => {
       [a.vehicle_id]
     );
 
+    // Trip direction decides the destination pin shown to the parent:
+    // afternoon drop trips end at the child's approved location; morning pickup
+    // trips end at the school (route end coordinates).
+    const direction: string =
+      (loc.rows[0] as any)?.trip_type || '';
+    let todayTrip: any = { rows: [] };
+    try {
+      todayTrip = await pool.query(
+        `SELECT trip_type FROM transport_trips
+         WHERE route_id=$1 AND trip_date=CURRENT_DATE
+         ORDER BY scheduled_start DESC LIMIT 1`,
+        [a.route_id]
+      );
+    } catch { /* trip_type stays defaulted below */ }
+    const tripDir = direction || todayTrip.rows[0]?.trip_type || 'morning_pickup';
+
+    const approvedLoc = await pool.query(
+      `SELECT latitude, longitude, formatted_address FROM transport_parent_locations
+       WHERE student_id=$1 AND status='approved' AND is_current=true
+       ORDER BY created_at DESC LIMIT 1`,
+      [student_id]
+    );
+
+    let destination: { latitude: number; longitude: number; label: string; address?: string } | null = null;
+    const home = approvedLoc.rows[0];
+    if (tripDir === 'afternoon_drop' && home) {
+      destination = {
+        latitude: Number(home.latitude), longitude: Number(home.longitude),
+        label: 'Drop location',
+        address: home.formatted_address || undefined,
+      };
+    } else {
+      const schLat = a.end_latitude != null ? Number(a.end_latitude) : null;
+      const schLng = a.end_longitude != null ? Number(a.end_longitude) : null;
+      if (schLat != null && schLng != null) {
+        destination = { latitude: schLat, longitude: schLng, label: 'School' };
+      }
+    }
+
     // Get today's attendance event for this student
     const todayEvent = await pool.query(
       `SELECT event_type, event_time FROM transport_attendance_events
@@ -181,6 +221,8 @@ router.get('/tracking', async (req: Request, res: Response) => {
       },
       location: loc.rows[0] || null,
       stale: loc.rows[0] ? loc.rows[0].seconds_since_update > 120 : true,
+      trip_type: tripDir,
+      destination,
       student_status: todayEvent.rows[0] || null,
     });
   } catch (err) { console.error('[parent/transport]', err); return res.status(500).json({ error: 'Internal server error' }); }

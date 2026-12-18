@@ -272,7 +272,8 @@ router.post('/routes', async (req: Request, res: Response) => {
   try {
     const { name, vehicle_id, driver_id, backup_driver_id, direction, operating_days,
             start_location, end_location, morning_start_time, afternoon_start_time,
-            estimated_duration_min, notes } = req.body;
+            estimated_duration_min, notes,
+            start_latitude, start_longitude, end_latitude, end_longitude } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
     // Prevent vehicle double-booking: same vehicle cannot be on two active routes
     if (vehicle_id) {
@@ -285,11 +286,13 @@ router.post('/routes', async (req: Request, res: Response) => {
     const r = await pool.query(
       `INSERT INTO transport_routes
          (school_id, name, vehicle_id, driver_id, backup_driver_id, direction, operating_days,
-          start_location, end_location, morning_start_time, afternoon_start_time, estimated_duration_min, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+          start_location, end_location, morning_start_time, afternoon_start_time, estimated_duration_min, notes,
+          start_latitude, start_longitude, end_latitude, end_longitude)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       [sid(req), name.trim(), vehicle_id||null, driver_id||null, backup_driver_id||null,
        direction||'both', operating_days||[1,2,3,4,5], start_location||null, end_location||null,
-       morning_start_time||null, afternoon_start_time||null, estimated_duration_min||null, notes||null]
+       morning_start_time||null, afternoon_start_time||null, estimated_duration_min||null, notes||null,
+       start_latitude||null, start_longitude||null, end_latitude||null, end_longitude||null]
     );
     return res.status(201).json(r.rows[0]);
   } catch (err) { console.error('[transport/routes POST]', err); return res.status(500).json({ error: 'Internal server error' }); }
@@ -299,7 +302,8 @@ router.patch('/routes/:id', async (req: Request, res: Response) => {
   try {
     const fields = ['name','vehicle_id','driver_id','backup_driver_id','direction','operating_days',
                     'start_location','end_location','morning_start_time','afternoon_start_time',
-                    'estimated_duration_min','notes','is_active'];
+                    'estimated_duration_min','notes','is_active',
+                    'start_latitude','start_longitude','end_latitude','end_longitude'];
     const sets: string[] = []; const vals: any[] = [];
     fields.forEach(f => { if (req.body[f] !== undefined) { sets.push(`${f}=$${sets.length+1}`); vals.push(req.body[f]); } });
     if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });

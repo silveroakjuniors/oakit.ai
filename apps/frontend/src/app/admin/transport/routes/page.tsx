@@ -214,6 +214,22 @@ export default function RoutesPage() {
                   </div>
                 ))}
               </div>
+              <div className="rounded-xl border border-green-100 bg-green-50/50 p-3 space-y-2">
+                <p className="text-[10px] text-gray-600">
+                  Route endpoint coordinates power the destination pin parents see on the live tracking map.
+                  Enter the school coordinates as the <strong>To</strong> point for pickup routes.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  {[['From Latitude', 'start_latitude'],['From Longitude','start_longitude'],
+                    ['To (School) Latitude', 'end_latitude'],['To (School) Longitude','end_longitude']].map(([l,k]) => (
+                    <div key={k}>
+                      <label className="text-[10px] font-medium text-gray-600 block mb-1">{l}</label>
+                      <input type="number" step="any" value={form[k] ?? ''} onChange={e => setForm((f: any) => ({ ...f, [k]: e.target.value === '' ? null : e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm" />
+                    </div>
+                  ))}
+                </div>
+              </div>
               <div>
                 <label className="text-xs font-medium text-gray-600 block mb-1">Direction</label>
                 <select value={form.direction || 'both'} onChange={e => setForm((f: any) => ({ ...f, direction: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm bg-white">

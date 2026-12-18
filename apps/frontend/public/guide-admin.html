@@ -674,7 +674,7 @@ tr:nth-child(even) td{background:#f9fafb}
       <li><strong>Vendors</strong> — add the transport operator with contact details.</li>
       <li><strong>Vehicles</strong> — register each bus with registration number and seat capacity.</li>
       <li><strong>Drivers</strong> — add drivers; tick "create login" to give the driver a phone login for the driver portal.</li>
-      <li><strong>Routes &amp; Stops</strong> — create the route, assign vehicle and driver, then add stops in pickup sequence with scheduled times.</li>
+      <li><strong>Routes &amp; Stops</strong> — create the route, assign vehicle and driver, then add stops in pickup sequence with scheduled times. Also fill the route endpoint coordinates: enter the school's coordinates as the <strong>To (School)</strong> latitude and longitude (and the route's starting point as <strong>From</strong>). These power the destination pin on the live tracking map parents see — the morning map marks the school, the afternoon map marks the child's approved drop location.</li>
       <li><strong>Enrolments</strong> — enrol students onto a route/vehicle with pickup and drop stops. Capacity is checked automatically.</li>
       <li><strong>Trips</strong> — generate the daily morning and afternoon trips. Drivers start and complete them from their portal.</li>
     </ol>
@@ -683,7 +683,7 @@ tr:nth-child(even) td{background:#f9fafb}
     <p>Parents pin their pickup/drop location on a map in the parent portal and submit it for approval. Every submission waits for a school decision before anything changes:</p>
     <ol>
       <li>Open <strong>Transportation &rarr; Location Requests</strong>. The list defaults to <strong>pending</strong>; filter by approved, rejected or change requested as needed.</li>
-      <li>Each request shows the child, parent and the pinned address with a <strong>View on map</strong> link so you can check the exact spot.</li>
+      <li>Each request shows the child, parent and the pinned address with a <strong>View on Google Maps</strong> link so you can check the exact spot.</li>
       <li>Tap <strong>Review</strong>. Optionally add a note to the parent, then choose:
         <ul>
           <li><strong>Approve</strong> — the parent immediately sees the approved address and live vehicle tracking turns on for that child. The approved location is also attached to the child's active transport enrolment.</li>
@@ -695,7 +695,7 @@ tr:nth-child(even) td{background:#f9fafb}
     <p>While a request is pending, the parent cannot submit another one for that child — the map and the submit button stay hidden until you decide. An email with your decision is sent to the parent automatically.</p>
 
     <h3>24.3 Live Tracking and reports</h3>
-    <p>Once a driver starts a trip from the driver portal, the bus sends GPS positions. <strong>Live Tracking</strong> shows each vehicle's latest position and how fresh it is; parents of enrolled children see the same position once their location is approved. <strong>Reports</strong> gives per-trip attendance (boarded/absent/dropped) with driver remarks, and can be resent to parents.</p>
+    <p>Once a driver starts a trip from the driver portal, the bus sends GPS positions. <strong>Live Tracking</strong> shows each vehicle's latest position and how fresh it is. Parents of enrolled children see an in-page live map once their location is approved: a single moving bus marker and one destination pin (school for the morning run, the child's drop location for the afternoon run) — nothing opens outside the app. <strong>Reports</strong> gives per-trip attendance (boarded/absent/dropped) with driver remarks, and can be resent to parents.</p>
 
     <h2 id="troubleshoot">23. Troubleshooting</h2>
     <table>

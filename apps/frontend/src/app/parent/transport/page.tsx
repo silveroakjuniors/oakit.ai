@@ -15,6 +15,8 @@ import dynamic from 'next/dynamic';
 
 const LocationPicker = dynamic(() => import('@/components/transport/LocationPicker'), { ssr: false,
   loading: () => <div className="w-full h-64 rounded-xl bg-gray-100 animate-pulse" /> });
+const LiveTrackingMap = dynamic(() => import('@/components/transport/LiveTrackingMap'), { ssr: false,
+  loading: () => <div className="w-full rounded-xl bg-gray-100 animate-pulse" style={{ height: 300 }} /> });
 
 interface Assignment {
   student_id: string; student_name: string; route_name: string;
@@ -27,12 +29,20 @@ interface SubmittedLocation {
   id: string; student_id: string; student_name: string;
   formatted_address: string; landmark: string;
   status: string; review_notes: string; created_at: string;
-  latitude: number; longitude: number;
+  latitude: number | string; longitude: number | string;
+}
+function kmBetween(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const R = 6371, toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(bLat - aLat), dLng = toRad(bLng - aLng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
 }
 interface Tracking {
   vehicle: { registration_number: string; driver_name: string; driver_phone: string; pickup_stop: string; scheduled_pickup_time: string; };
-  location: { latitude: number; longitude: number; speed: number; recorded_at: string; seconds_since_update: number; trip_status: string; } | null;
+  location: { latitude: number; longitude: number; speed: number; heading?: number; recorded_at: string; seconds_since_update: number; trip_status: string; } | null;
   stale: boolean;
+  trip_type?: string;
+  destination: { latitude: number; longitude: number; label: string; address?: string } | null;
   student_status: { event_type: string; event_time: string } | null;
 }
 
@@ -178,34 +188,45 @@ export default function ParentTransportPage() {
                 )}
 
                 {/* Vehicle tracking — only after the pickup location is approved */}
-                {locApproved && tr?.location && (
-                  <div className="px-5 py-3 border-t border-gray-100">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Navigation size={13} className={tr.stale ? 'text-amber-500' : 'text-green-500'} />
-                        <span className="text-xs text-gray-600">
-                          {tr.stale ? 'Last known location' : 'Live location'}
-                        </span>
-                      </div>
-                      <a
-                        href={`https://www.openstreetmap.org/?mlat=${tr.location.latitude}&mlon=${tr.location.longitude}&zoom=16`}
-                        target="_blank" rel="noopener noreferrer"
-                        className="text-xs text-blue-600 hover:underline"
-                      >
-                        View on map
-                      </a>
+                {locApproved && tr?.location && (() => {
+                  const vLat = Number(tr.location.latitude), vLng = Number(tr.location.longitude);
+                  const pin = latestLocation(a.student_id);
+                  const pinLat = pin ? Number(pin.latitude) : null;
+                  const pinLng = pin ? Number(pin.longitude) : null;
+                  const km = pinLat != null && pinLng != null ? kmBetween(pinLat, pinLng, vLat, vLng) : null;
+                  const dest = tr.destination
+                    ? { latitude: Number(tr.destination.latitude), longitude: Number(tr.destination.longitude),
+                        label: tr.destination.label, address: tr.destination.address }
+                    : null;
+                  return (
+                  <div className="border-t border-gray-100">
+                    {/* In-app live map — bus marker plus destination pin, no Google Maps handoff */}
+                    <LiveTrackingMap
+                      bus={{
+                        latitude: vLat, longitude: vLng,
+                        speed: tr.location.speed, heading: (tr.location as any).heading,
+                        stale: tr.stale, label: a.vehicle_reg,
+                      }}
+                      destination={dest}
+                      height={300}
+                    />
+                    <div className="px-5 py-3">
+                      {km != null && (
+                        <p className="text-[11px] text-gray-500">
+                          Vehicle is about {km.toFixed(1)} km from your pickup location
+                          {Number(tr.location.speed) > 0 ? ` · moving at ${Math.round(Number(tr.location.speed) * 3.6)} km/h` : ''}
+                        </p>
+                      )}
+                      {tr.stale && (
+                        <div className="flex items-center gap-1.5 mt-1 text-[10px] text-amber-600">
+                          <AlertTriangle size={10} />
+                          Signal lost — {Math.floor(tr.location.seconds_since_update / 60)}m ago
+                        </div>
+                      )}
                     </div>
-                    {tr.stale && (
-                      <div className="flex items-center gap-1.5 mt-1 text-[10px] text-amber-600">
-                        <AlertTriangle size={10} />
-                        Signal lost — {Math.floor(tr.location.seconds_since_update / 60)}m ago
-                      </div>
-                    )}
-                    {tr.location.speed !== undefined && tr.location.speed > 0 && (
-                      <p className="text-[10px] text-gray-400 mt-0.5">Speed: {tr.location.speed} km/h</p>
-                    )}
                   </div>
-                )}
+                  );
+                })()}
                 {locApproved && !tr?.location && a.status === 'active' && (
                   <div className="px-5 py-3 border-t border-gray-100">
                     <p className="text-xs text-gray-400">Vehicle location not available yet. Trip may not have started.</p>
