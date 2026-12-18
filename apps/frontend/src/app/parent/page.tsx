@@ -217,7 +217,6 @@ const TABS: { id: Tab; Icon: React.ElementType; label: string }[] = [
  { id: 'messages', Icon: MessageSquare, label: 'Messages' },
  { id: 'notifications', Icon: Bell, label: 'Updates' },
  { id: 'fees', Icon: CreditCard, label: 'Fees' },
- { id: 'reports', Icon: FileBarChart, label: 'Reports' },
  { id: 'settings', Icon: Settings, label: 'Settings' },
 ];
 
