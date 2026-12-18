@@ -50,6 +50,10 @@ export default function ParentFeedPage() {
         <button onClick={() => router.back()} className="text-neutral-400 hover:text-neutral-600 text-xl">&#8249;</button>
         <p className="text-sm font-semibold text-neutral-800">Class Memories</p>
       </div>
+      {/* Download note — per-post download buttons removed */}
+      <p className="bg-white border-b border-neutral-100 px-4 py-2 text-[10px] text-neutral-400">
+        All photos can be downloaded from the View All button in Home &rarr; Class Feed.
+      </p>
 
       {/* Feed */}
       <div className="max-w-md mx-auto px-4 py-4 flex flex-col gap-4">

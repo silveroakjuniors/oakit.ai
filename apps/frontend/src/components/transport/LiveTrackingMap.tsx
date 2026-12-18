@@ -71,9 +71,11 @@ function destIcon() {
 
 const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
 
-export default function LiveTrackingMap({ bus, destination, height = 300 }: {
+export default function LiveTrackingMap({ bus, destination, origin, showRoute = true, height = 300 }: {
   bus: BusFix | null;
   destination: DestPin | null;
+  origin?: DestPin | null; // trip start point (usually the school) — used for routing before the first GPS fix
+  showRoute?: boolean;
   height?: number;
 }) {
   const { isLoaded } = useJsApiLoader({ googleMapsApiKey: API_KEY });
@@ -90,7 +92,68 @@ export default function LiveTrackingMap({ bus, destination, height = 300 }: {
   } | null>(null);
   const posRef = useRef<{ lat: number; lng: number } | null>(null);
   const followTickRef = useRef(0);
+  const routeTickRef = useRef(0);
   const [ready, setReady] = useState(false);
+
+  // In-app driving route from the bus's current position to the destination
+  const dirSvcRef  = useRef<google.maps.DirectionsService | null>(null);
+  const dirRndRef  = useRef<google.maps.DirectionsRenderer | null>(null);
+  const lineRef    = useRef<google.maps.Polyline | null>(null);
+  const routedFromRef = useRef<{ lat: number; lng: number } | null>(null);
+
+  function clearRouteArtifacts() {
+    dirRndRef.current?.set('directions', null);
+    dirRndRef.current?.setMap(null);
+    dirRndRef.current = null;
+    lineRef.current?.setMap(null);
+    lineRef.current = null;
+    routedFromRef.current = null;
+  }
+
+  // Draw the remaining road route from where the bus is right now to the pin
+  function drawRoute(from: { lat: number; lng: number }) {
+    const map = mapRef.current;
+    if (!map || !destination) return;
+    const dest = { lat: Number(destination.latitude), lng: Number(destination.longitude) };
+    const last = routedFromRef.current;
+    if (last && kmBetween(last, from) < 0.15 && (dirRndRef.current || lineRef.current)) return;
+
+    if (!dirSvcRef.current) dirSvcRef.current = new google.maps.DirectionsService();
+    dirSvcRef.current.route(
+      { origin: from, destination: dest, travelMode: google.maps.TravelMode.DRIVING },
+      (result: any, status: any) => {
+        if (status === 'OK' && result) {
+          clearRouteArtifacts();
+          dirRndRef.current = new google.maps.DirectionsRenderer({
+            map,
+            directions: result,
+            suppressMarkers: true,     // only our bus marker + destination pin
+            suppressInfoWindows: true,
+            polylineOptions: {
+              strokeColor: '#E8960C', strokeWeight: 4, strokeOpacity: 0.85,
+            },
+          });
+          routedFromRef.current = from;
+        } else {
+          // Fallback: straight connector so the relation to the pin is still visible
+          clearRouteArtifacts();
+          lineRef.current = new google.maps.Polyline({
+            map, path: [from, dest],
+            strokeColor: '#E8960C', strokeWeight: 3, strokeOpacity: 0.7,
+          });
+          routedFromRef.current = from;
+        }
+      }
+    );
+  }
+
+  function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+    const R = 6371, toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
 
   // New GPS fix -> start interpolating toward it from wherever the marker is now
   useEffect(() => {
@@ -114,6 +177,8 @@ export default function LiveTrackingMap({ bus, destination, height = 300 }: {
       });
       fitToPoints();
     }
+    // Route always starts from the driver's current (latest) position
+    if (showRoute && destination) drawRoute({ lat: toLat, lng: toLng });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bus?.latitude, bus?.longitude, bus?.heading, ready]);
 
@@ -133,6 +198,16 @@ export default function LiveTrackingMap({ bus, destination, height = 300 }: {
     } else {
       destRef.current.setPosition(pos);
       destRef.current.setTitle(destination.label || 'Destination');
+    }
+    // Redraw the route leg for the new destination — origin is the bus if it has
+    // reported, otherwise the trip start point (usually the school)
+    clearRouteArtifacts();
+    if (showRoute) {
+      const start = posRef.current
+        ? { lat: posRef.current.lat, lng: posRef.current.lng }
+        : origin ? { lat: Number(origin.latitude), lng: Number(origin.longitude) }
+        : null;
+      if (start) drawRoute(start);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destination?.latitude, destination?.longitude, destination?.label, ready]);
@@ -180,6 +255,11 @@ export default function LiveTrackingMap({ bus, destination, height = 300 }: {
           const b = m.getBounds();
           if (b && !b.contains(new google.maps.LatLng(lat, lng))) m.panTo({ lat, lng });
         }
+        // Re-origin the route leg from the bus's live position every ~10s
+        if (showRoute && destination && now - routeTickRef.current > 10000) {
+          routeTickRef.current = now;
+          drawRoute({ lat, lng });
+        }
       }
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -190,6 +270,7 @@ export default function LiveTrackingMap({ bus, destination, height = 300 }: {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     busRef.current?.setMap(null);
     destRef.current?.setMap(null);
+    clearRouteArtifacts();
   }, []);
 
   if (!isLoaded) return (
@@ -210,8 +291,19 @@ export default function LiveTrackingMap({ bus, destination, height = 300 }: {
           streetViewControl: false,
           mapTypeControl: false,
           fullscreenControl: false,
-          zoomControl: true,
-          clickableIcons: false,
+          zoomControl: false,          // pinch/scroll zoom only — no Google UI buttons
+          rotateControl: false,
+          scaleControl: false,
+          panControl: false,
+          clickableIcons: false,        // tapping a cafe icon does nothing
+          gestureHandling: 'greedy',
+          styles: [                     // hide everything that is not the road network
+            { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+            { featureType: 'poi.park', stylers: [{ visibility: 'off' }] },
+            { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+            { featureType: 'landscape', stylers: [{ visibility: 'off' }] },
+            { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
+          ],
         }}
       />
       {/* Live status chip — overlaid, keeps the map itself uncluttered */}

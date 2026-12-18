@@ -43,6 +43,7 @@ interface Tracking {
   stale: boolean;
   trip_type?: string;
   destination: { latitude: number; longitude: number; label: string; address?: string } | null;
+  origin: { latitude: number; longitude: number; label?: string } | null;
   student_status: { event_type: string; event_time: string } | null;
 }
 
@@ -208,6 +209,9 @@ export default function ParentTransportPage() {
                         stale: tr.stale, label: a.vehicle_reg,
                       }}
                       destination={dest}
+                      origin={tr.origin
+                        ? { latitude: Number(tr.origin.latitude), longitude: Number(tr.origin.longitude) }
+                        : null}
                       height={300}
                     />
                     <div className="px-5 py-3">

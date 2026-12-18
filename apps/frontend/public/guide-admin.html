@@ -676,7 +676,7 @@ tr:nth-child(even) td{background:#f9fafb}
       <li><strong>Drivers</strong> — add drivers; tick "create login" to give the driver a phone login for the driver portal.</li>
       <li><strong>Routes &amp; Stops</strong> — create the route, assign vehicle and driver, then add stops in pickup sequence with scheduled times. Also fill the route endpoint coordinates: enter the school's coordinates as the <strong>To (School)</strong> latitude and longitude (and the route's starting point as <strong>From</strong>). These power the destination pin on the live tracking map parents see — the morning map marks the school, the afternoon map marks the child's approved drop location.</li>
       <li><strong>Enrolments</strong> — enrol students onto a route/vehicle with pickup and drop stops. Capacity is checked automatically.</li>
-      <li><strong>Trips</strong> — generate the daily morning and afternoon trips. Drivers start and complete them from their portal.</li>
+      <li><strong>Trips</strong> — generate the daily morning and afternoon trips. Drivers start and complete them from their portal. When a driver taps <strong>Start</strong>, the trip's start point is recorded automatically from the driver's device GPS (usually the school); if GPS is unavailable the route's To (School) coordinates are used. That start point is what the parent live map uses as the route origin before the bus reports its first position.</li>
     </ol>
 
     <h3>24.2 Location Requests — approving parent pickup pins</h3>

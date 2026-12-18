@@ -10,7 +10,7 @@ import {
  ClipboardList, CreditCard, FileBarChart, Star, ArrowRight, Heart, Download,
  X, Paperclip, Sun, Hand, Moon, Camera, Image as ImageIcon, Globe,
  Umbrella, Pencil, Activity, Megaphone, PartyPopper, FileText, GraduationCap,
- FileSpreadsheet, Bus, MapPin
+ FileSpreadsheet, Bus, MapPin, AlertTriangle
 } from 'lucide-react';
 import { API_BASE, apiGet, apiPost, apiDelete, apiPut } from '@/lib/api';
 import { getToken, getRole, clearToken, signOut } from '@/lib/auth';
@@ -440,6 +440,9 @@ export default function ParentPage() {
  apiGet<any[]>('/api/v1/parent/transport', token).then(data => {
    const active = Array.isArray(data) ? data.filter((a: any) => a.status === 'active' || a.route_name) : [];
    setTransportAssignments(active);
+ }).catch(() => {});
+ apiGet<any[]>('/api/v1/parent/transport/location', token).then(rows => {
+   setTransportLocations(Array.isArray(rows) ? rows.filter((l: any) => l.is_current) : []);
  }).catch(() => {});
  // Fetch school instagram handle (public settings endpoint)
  apiGet<{ instagram_handle?: string }>('/api/v1/public/school-info', token)
@@ -1692,12 +1695,12 @@ function ClassFeedColumn({ classFeed, schoolInstagram, token, driveFolderUrl }: 
  const [likes, setLikes] = useState<Record<string, { count: number; likedByMe: boolean }>>(() =>
  Object.fromEntries(classFeed.map(p => [p.id, { count: p.like_count ?? 0, likedByMe: p.liked_by_me ?? false }]))
  );
- // Engagement counts: { postId: { instagram_share, facebook_share, download } }
- const [engagements, setEngagements] = useState<Record<string, { instagram_share: number; facebook_share: number; download: number }>>(() =>
- Object.fromEntries(classFeed.map(p => [p.id, { instagram_share: p.instagram_shares ?? 0, facebook_share: p.facebook_shares ?? 0, download: p.downloads ?? 0 }]))
+ // Engagement counts: { postId: { instagram_share, facebook_share } }
+ const [engagements, setEngagements] = useState<Record<string, { instagram_share: number; facebook_share: number }>>(() =>
+ Object.fromEntries(classFeed.map(p => [p.id, { instagram_share: p.instagram_shares ?? 0, facebook_share: p.facebook_shares ?? 0 }]))
  );
 
- async function trackEngagement(postId: string, action: 'instagram_share' | 'facebook_share' | 'download') {
+ async function trackEngagement(postId: string, action: 'instagram_share' | 'facebook_share') {
    try {
      const res = await apiPost<{ instagram_share: number; facebook_share: number; download: number }>(`/api/v1/feed/posts/${postId}/engage`, { action }, token);
      setEngagements(prev => ({ ...prev, [postId]: res }));
@@ -1759,26 +1762,6 @@ function ClassFeedColumn({ classFeed, schoolInstagram, token, driveFolderUrl }: 
  window.open(fbUrl, '_blank', 'noopener,noreferrer,width=600,height=500');
  }
 
- async function downloadImage(post: any) {
-   trackEngagement(post.id, 'download');
-   const img = post.images?.[0];
-   if (!img) return;
-   try {
-     const response = await fetch(img);
-     const blob = await response.blob();
-     const url = URL.createObjectURL(blob);
-     const a = document.createElement('a');
-     a.href = url;
-     a.download = `Oakit_sojs-${post.id.slice(0, 8)}.jpg`;
-     document.body.appendChild(a);
-     a.click();
-     document.body.removeChild(a);
-     URL.revokeObjectURL(url);
-   } catch {
-     window.open(img, '_blank');
-   }
- }
-
  return (
  <>
  <div className="flex flex-col h-full">
@@ -1795,12 +1778,12 @@ function ClassFeedColumn({ classFeed, schoolInstagram, token, driveFolderUrl }: 
        target="_blank"
        rel="noopener noreferrer"
        className="flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-full hover:bg-emerald-100 transition-colors"
-       title="View all class photos on Google Drive"
+       title="View all class photos and download them from Google Drive"
      >
        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
        </svg>
-       All Photos
+       View All
      </a>
    )}
    <span className="flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full bg-emerald-500 text-white">
@@ -1808,6 +1791,11 @@ function ClassFeedColumn({ classFeed, schoolInstagram, token, driveFolderUrl }: 
    </span>
  </div>
  </div>
+
+ {/* Download note — per-post download buttons removed */}
+ <p className="px-4 py-2 text-[10px] text-gray-400 bg-white border-b border-gray-50">
+   All photos can be downloaded from the View All button above.
+ </p>
 
  {/* Feed items */}
  <div className="flex-1 overflow-y-auto">
@@ -1952,18 +1940,6 @@ function ClassFeedColumn({ classFeed, schoolInstagram, token, driveFolderUrl }: 
  </svg>
  </span>
  {(engagements[post.id]?.facebook_share || 0) > 0 && <span>{engagements[post.id].facebook_share}</span>}
- </button>
- <button
- onClick={() => downloadImage(post)}
- title="Download image"
- className="flex items-center gap-0.5 text-[10px] text-neutral-500"
- >
- <span className="flex items-center justify-center w-7 h-7 rounded-full bg-neutral-200 text-neutral-600 hover:bg-neutral-300 active:scale-95 transition-all">
- <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
- <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
- </svg>
- </span>
- {(engagements[post.id]?.download || 0) > 0 && <span>{engagements[post.id].download}</span>}
  </button>
  </div>
  </div>
@@ -4404,11 +4380,19 @@ const LocationPickerMap = dynamic(
   () => import('@/components/transport/LocationPicker'),
   { ssr: false, loading: () => <div className="w-full h-64 rounded-xl bg-gray-100 animate-pulse flex items-center justify-center text-xs text-gray-400">Loading map...</div> }
 );
+const LiveTrackingMap = dynamic(
+  () => import('@/components/transport/LiveTrackingMap'),
+  { ssr: false, loading: () => <div className="w-full rounded-xl bg-gray-100 animate-pulse" style={{ height: 300 }} /> }
+);
 
-function ParentLocationPicker({ onSubmit, saving, onCancel }: {
+function ParentLocationPicker({ onSubmit, saving, onCancel, initialLat, initialLng, initialAddress, initialLandmark }: {
   onSubmit: (lat: number, lng: number, address: string, landmark: string) => void;
   saving: boolean;
   onCancel: () => void;
+  initialLat?: number | string;
+  initialLng?: number | string;
+  initialAddress?: string;
+  initialLandmark?: string;
 }) {
   return (
     <div>
@@ -4416,7 +4400,9 @@ function ParentLocationPicker({ onSubmit, saving, onCancel }: {
         <p className="text-xs font-semibold text-gray-700">Tap on the map to drop your pickup pin</p>
         <button onClick={onCancel} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
       </div>
-      <LocationPickerMap onSubmit={onSubmit} saving={saving} />
+      <LocationPickerMap onSubmit={onSubmit} saving={saving}
+        initialLat={initialLat} initialLng={initialLng}
+        initialAddress={initialAddress} initialLandmark={initialLandmark} />
     </div>
   );
 }
@@ -4450,12 +4436,38 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
   }
 
   useEffect(() => {
-    assignments.forEach(a => loadTracking(a.student_id));
+    const approvedIds = assignments
+      .filter((a: any) => locFor(a.student_id)?.status === 'approved' || a.location_status === 'approved')
+      .map((a: any) => a.student_id);
+    approvedIds.forEach(id => loadTracking(id));
     const iv = setInterval(() => {
-      assignments.forEach(a => loadTracking(a.student_id));
+      approvedIds.forEach(id => loadTracking(id));
     }, 20000);
     return () => clearInterval(iv);
-  }, [assignments.length]);
+  }, [assignments.length, locations.length]);
+
+  function locFor(studentId: string): any | undefined {
+    return locations.find((l: any) => l.student_id === studentId);
+  }
+
+  function kmBetween(aLat: number, aLng: number, bLat: number, bLng: number): number {
+    const R = 6371, toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(bLat - aLat), dLng = toRad(bLng - aLng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  async function refreshLocations() {
+    try {
+      const r = await fetch(`${API_BASE}/api/v1/parent/transport/location`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (r.ok) {
+        const rows = await r.json();
+        onLocationsUpdate(Array.isArray(rows) ? rows.filter((l: any) => l.is_current) : []);
+      }
+    } catch { /* non-critical */ }
+  }
 
   async function submitLocation(studentId: string, lat?: number, lng?: number, addr?: string, lmark?: string) {
     const useLat = lat ?? pickLat;
@@ -4477,6 +4489,7 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
         setLocationSaved(true);
         setLocationView(null);
         setPickLat(null); setPickLng(null); setPickAddress(''); setLandmark('');
+        refreshLocations();
       }
     } catch { /* non-critical */ } finally { setSavingLocation(false); }
   }
@@ -4520,6 +4533,10 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
         const studentStatus = tr?.student_status?.event_type;
         const loc = tr?.location;
         const stale = tr?.stale !== false && (!loc || (loc.seconds_since_update > 120));
+        const pin = locFor(a.student_id);
+        const pending = pin?.status === 'pending' || a.location_status === 'pending';
+        const approved = pin?.status === 'approved' || a.location_status === 'approved';
+        const needsRevision = pin && ['rejected', 'change_requested'].includes(pin.status);
 
         return (
           <div key={a.student_id} className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
@@ -4569,32 +4586,62 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
               </div>
             </div>
 
-            {/* Live location */}
-            {loc && (
-              <div className={`px-5 py-3 border-t border-gray-100 flex items-center justify-between ${stale ? 'bg-amber-50' : 'bg-green-50'}`}>
-                <div className="flex items-center gap-2">
-                  <div className={`w-2 h-2 rounded-full ${stale ? 'bg-amber-400' : 'bg-green-500 animate-pulse'}`} />
-                  <span className="text-xs font-medium text-gray-700">
-                    {stale ? `Last seen ${Math.floor(loc.seconds_since_update / 60)}m ago` : 'Live location'}
-                  </span>
-                  {loc.speed > 0 && <span className="text-[10px] text-gray-400">{loc.speed} km/h</span>}
+            {/* Live location — only after the pickup location is approved.
+                In-app map: moving bus marker + destination pin + remaining route. */}
+            {approved && loc && (() => {
+              const vLat = Number(loc.latitude), vLng = Number(loc.longitude);
+              const pinLat = pin ? Number(pin.latitude) : null;
+              const pinLng = pin ? Number(pin.longitude) : null;
+              const km = pinLat != null && pinLng != null ? kmBetween(pinLat, pinLng, vLat, vLng) : null;
+              const dest = tr?.destination
+                ? { latitude: Number(tr.destination.latitude), longitude: Number(tr.destination.longitude),
+                    label: tr.destination.label, address: tr.destination.address }
+                : null;
+              const origin = tr?.origin
+                ? { latitude: Number(tr.origin.latitude), longitude: Number(tr.origin.longitude) }
+                : null;
+              return (
+              <div className="border-t border-gray-100">
+                <LiveTrackingMap
+                  bus={{ latitude: vLat, longitude: vLng,
+                         speed: loc.speed, heading: (loc as any).heading,
+                         stale, label: a.vehicle_reg }}
+                  destination={dest}
+                  origin={origin}
+                  height={300}
+                />
+                <div className={`px-5 py-3 ${stale ? 'bg-amber-50' : 'bg-green-50'}`}>
+                  <div className="flex items-center gap-2">
+                    <div className={`w-2 h-2 rounded-full ${stale ? 'bg-amber-400' : 'bg-green-500 animate-pulse'}`} />
+                    <span className="text-xs font-medium text-gray-700">
+                      {stale ? `Last seen ${Math.floor(Number(loc.seconds_since_update) / 60)}m ago` : 'Live location'}
+                    </span>
+                    {Number(loc.speed) > 0 && <span className="text-[10px] text-gray-400">{Math.round(Number(loc.speed) * 3.6)} km/h</span>}
+                  </div>
+                  {km != null && (
+                    <p className="text-[11px] text-gray-500 mt-1">Vehicle is about {km.toFixed(1)} km from your pickup location</p>
+                  )}
                 </div>
-                <a
-                  href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=16`}
-                  target="_blank" rel="noopener noreferrer"
-                  className="text-xs font-semibold text-blue-600 hover:underline"
-                >
-                  View on map
-                </a>
               </div>
-            )}
-            {!loc && a.status === 'active' && (
+              );
+            })()}
+            {approved && !loc && a.status === 'active' && (
               <div className="px-5 py-3 border-t border-gray-100 bg-gray-50">
                 <p className="text-xs text-gray-400">Bus location not available yet — trip may not have started.</p>
               </div>
             )}
+            {!approved && (a.status === 'active' || pending) && (
+              <div className="px-5 py-3 border-t border-gray-100 bg-amber-50/60">
+                <p className="text-xs font-semibold text-gray-800">{pending ? 'Waiting for approval' : 'Live tracking is not enabled yet'}</p>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  {pending
+                    ? 'Your pickup location has been submitted and is awaiting school approval. Vehicle tracking starts once it is approved.'
+                    : 'Set your pickup location and get it approved by the school to enable vehicle tracking.'}
+                </p>
+              </div>
+            )}
 
-            {/* Set/update pickup location */}
+            {/* Location state footer */}
             <div className="px-5 py-3 border-t border-gray-100">
               {locationView === a.student_id ? (
                 <div className="pt-2">
@@ -4604,7 +4651,53 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
                     }}
                     saving={savingLocation}
                     onCancel={() => setLocationView(null)}
+                    initialLat={pin?.latitude}
+                    initialLng={pin?.longitude}
+                    initialAddress={pin?.formatted_address}
+                    initialLandmark={pin?.landmark}
                   />
+                </div>
+              ) : pending ? (
+                <div className="flex items-start gap-2">
+                  <Clock size={14} className="text-amber-500 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-gray-800">Waiting for approval</p>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      {pin?.formatted_address || 'Your submitted pickup location'} — the school is reviewing it. Tracking starts once it is approved.
+                    </p>
+                  </div>
+                </div>
+              ) : approved ? (
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 size={14} className="text-green-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-semibold text-gray-800">The location submitted by you is approved</p>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        If there is any change in your location, please update your new location below.
+                      </p>
+                    </div>
+                  </div>
+                  <button onClick={() => setLocationView(a.student_id)}
+                    className="flex items-center gap-2 text-xs font-semibold text-green-700 hover:text-green-900 shrink-0">
+                    <MapPin size={13} /> Edit Current Location
+                  </button>
+                </div>
+              ) : needsRevision ? (
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-semibold text-gray-800">
+                        {pin.status === 'rejected' ? 'Location rejected' : 'School requested a change'}
+                      </p>
+                      {pin.review_notes && <p className="text-[11px] text-gray-500 mt-0.5">Note from school: {pin.review_notes}</p>}
+                    </div>
+                  </div>
+                  <button onClick={() => setLocationView(a.student_id)}
+                    className="flex items-center gap-2 text-xs font-semibold text-green-700 hover:text-green-900 shrink-0">
+                    <MapPin size={13} /> Edit Current Location
+                  </button>
                 </div>
               ) : (
                 <button onClick={() => pickFromBrowser(a.student_id)}

@@ -153,7 +153,8 @@ router.get('/tracking', async (req: Request, res: Response) => {
     // Get live location
     const loc = await pool.query(
       `SELECT vl.latitude, vl.longitude, vl.speed, vl.heading, vl.recorded_at, vl.received_at,
-              tt.id AS trip_id, tt.status AS trip_status, tt.trip_type, tt.actual_start,
+              tt.id AS trip_id, tt.status AS trip_status, tt.trip_type,
+              tt.start_latitude, tt.start_longitude, tt.actual_start,
               EXTRACT(EPOCH FROM (now() - vl.recorded_at))::int AS seconds_since_update
        FROM transport_vehicle_locations vl
        LEFT JOIN transport_trips tt ON tt.id=vl.trip_id
@@ -169,13 +170,21 @@ router.get('/tracking', async (req: Request, res: Response) => {
     let todayTrip: any = { rows: [] };
     try {
       todayTrip = await pool.query(
-        `SELECT trip_type FROM transport_trips
+        `SELECT trip_type, start_latitude, start_longitude FROM transport_trips
          WHERE route_id=$1 AND trip_date=CURRENT_DATE
          ORDER BY scheduled_start DESC LIMIT 1`,
         [a.route_id]
       );
     } catch { /* trip_type stays defaulted below */ }
     const tripDir = direction || todayTrip.rows[0]?.trip_type || 'morning_pickup';
+
+    // Trip start point — captured from the driver's device when the trip was
+    // started, falling back to the route's school (To) coordinates.
+    const startLatRaw = (loc.rows[0] as any)?.start_latitude ?? todayTrip.rows[0]?.start_latitude ?? a.end_latitude ?? null;
+    const startLngRaw = (loc.rows[0] as any)?.start_longitude ?? todayTrip.rows[0]?.start_longitude ?? a.end_longitude ?? null;
+    const origin = (startLatRaw != null && startLngRaw != null)
+      ? { latitude: Number(startLatRaw), longitude: Number(startLngRaw), label: 'Trip start' }
+      : null;
 
     const approvedLoc = await pool.query(
       `SELECT latitude, longitude, formatted_address FROM transport_parent_locations
@@ -193,8 +202,10 @@ router.get('/tracking', async (req: Request, res: Response) => {
         address: home.formatted_address || undefined,
       };
     } else {
-      const schLat = a.end_latitude != null ? Number(a.end_latitude) : null;
-      const schLng = a.end_longitude != null ? Number(a.end_longitude) : null;
+      const schLat = a.end_latitude != null ? Number(a.end_latitude)
+        : origin ? origin.latitude : null;
+      const schLng = a.end_longitude != null ? Number(a.end_longitude)
+        : origin ? origin.longitude : null;
       if (schLat != null && schLng != null) {
         destination = { latitude: schLat, longitude: schLng, label: 'School' };
       }
@@ -223,6 +234,7 @@ router.get('/tracking', async (req: Request, res: Response) => {
       stale: loc.rows[0] ? loc.rows[0].seconds_since_update > 120 : true,
       trip_type: tripDir,
       destination,
+      origin,
       student_status: todayEvent.rows[0] || null,
     });
   } catch (err) { console.error('[parent/transport]', err); return res.status(500).json({ error: 'Internal server error' }); }

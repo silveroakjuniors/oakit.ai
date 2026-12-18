@@ -119,11 +119,26 @@ driverRouter.get('/today', async (req: Request, res: Response) => {
 // POST /driver/trips/:id/start
 driverRouter.post('/trips/:id/start', async (req: Request, res: Response) => {
   try {
+    const { latitude, longitude } = req.body || {};
+    // Capture the trip start point: the driver's device GPS when available,
+    // otherwise the route's school (To) coordinates. Used as the route origin
+    // on the parent live tracking map.
+    const route = await pool.query(
+      `SELECT rt.end_latitude, rt.end_longitude, rt.start_latitude, rt.start_longitude
+       FROM transport_trips t
+       LEFT JOIN transport_routes rt ON rt.id = t.route_id
+       WHERE t.id=$1 AND t.driver_id=$2 AND t.school_id=$3`,
+      [req.params.id, driverId(req), schoolId(req)]
+    );
+    const rtRow = route.rows[0] || {};
+    const startLat = latitude ?? rtRow.end_latitude ?? rtRow.start_latitude ?? null;
+    const startLng = longitude ?? rtRow.end_longitude ?? rtRow.start_longitude ?? null;
     const r = await pool.query(
-      `UPDATE transport_trips SET status='started', actual_start=now(), updated_at=now()
+      `UPDATE transport_trips SET status='started', actual_start=now(),
+         start_latitude=$4, start_longitude=$5, updated_at=now()
        WHERE id=$1 AND driver_id=$2 AND school_id=$3 AND status IN ('scheduled','ready')
        RETURNING *`,
-      [req.params.id, driverId(req), schoolId(req)]
+      [req.params.id, driverId(req), schoolId(req), startLat, startLng]
     );
     if (!r.rows.length) return res.status(404).json({ error: 'Trip not found or already started' });
     return res.json(r.rows[0]);

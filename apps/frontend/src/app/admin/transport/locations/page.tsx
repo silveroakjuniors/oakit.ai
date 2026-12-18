@@ -3,6 +3,11 @@ import { useState, useEffect } from 'react';
 import { apiGet, API_BASE } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 import { MapPin, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import dynamic from 'next/dynamic';
+
+// In-app map preview — no handoff to the Google Maps site
+const LiveTrackingMap = dynamic(() => import('@/components/transport/LiveTrackingMap'), { ssr: false,
+  loading: () => <div className="w-full rounded-xl bg-gray-100 animate-pulse" style={{ height: 300 }} /> });
 
 interface LocationRequest {
   id: string; student_name: string; parent_name: string; parent_phone: string;
@@ -18,6 +23,7 @@ export default function LocationRequestsPage() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('pending');
   const [reviewing, setReviewing] = useState<LocationRequest | null>(null);
+  const [previewing, setPreviewing] = useState<LocationRequest | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -90,11 +96,10 @@ export default function LocationRequestsPage() {
                   {loc.pickup_instructions && <p className="text-xs text-gray-400">Pickup: {loc.pickup_instructions}</p>}
                   {loc.drop_instructions   && <p className="text-xs text-gray-400">Drop: {loc.drop_instructions}</p>}
                   {loc.latitude && (
-                    <a href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=18`}
-                      target="_blank" rel="noopener noreferrer"
-                      className="text-xs text-blue-600 hover:underline mt-1 inline-block">
-                      View on map ({Number(loc.latitude).toFixed(5)}, {Number(loc.longitude).toFixed(5)})
-                    </a>
+                    <button onClick={() => setPreviewing(loc)}
+                      className="text-xs text-green-700 font-semibold hover:text-green-900 mt-1 inline-flex items-center gap-1">
+                      <MapPin size={11} /> View on map ({Number(loc.latitude).toFixed(5)}, {Number(loc.longitude).toFixed(5)})
+                    </button>
                   )}
                   <p className="text-[10px] text-gray-400 mt-1">{new Date(loc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
                 </div>
@@ -107,6 +112,30 @@ export default function LocationRequestsPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* In-app map preview modal */}
+      {previewing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl p-4">
+            <div className="flex items-start justify-between mb-3 gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-gray-900">{previewing.student_name}</h3>
+                <p className="text-xs text-gray-500 mt-0.5">{previewing.formatted_address || 'Submitted location'}</p>
+              </div>
+              <button onClick={() => setPreviewing(null)} className="text-gray-400 hover:text-gray-600 shrink-0">
+                <XCircle size={16} />
+              </button>
+            </div>
+            <LiveTrackingMap
+              bus={null}
+              showRoute={false}
+              destination={{ latitude: Number(previewing.latitude), longitude: Number(previewing.longitude),
+                label: previewing.landmark || previewing.student_name, address: previewing.formatted_address }}
+              height={320}
+            />
+          </div>
         </div>
       )}
 

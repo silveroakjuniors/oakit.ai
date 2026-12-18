@@ -176,10 +176,27 @@ export default function DriverDashboard() {
 
   // ── Trip actions ─────────────────────────────────────────────────────────────
 
+  // Current device position at trip start — recorded as the trip's start point
+  // (usually the school) and used as the route origin on the parent live map.
+  function currentPosition(): Promise<{ latitude: number; longitude: number } | null> {
+    return new Promise(resolve => {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        p => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+        () => resolve(null),
+        { timeout: 5000, maximumAge: 30000, enableHighAccuracy: true }
+      );
+    });
+  }
+
   async function startTrip(trip: Trip) {
     setMarking(trip.id);
     try {
-      const r = await authFetch(`/api/v1/transport/driver/trips/${trip.id}/start`, { method: 'POST' });
+      const pos = await currentPosition();
+      const r = await authFetch(`/api/v1/transport/driver/trips/${trip.id}/start`, {
+        method: 'POST',
+        body: JSON.stringify({ latitude: pos?.latitude ?? null, longitude: pos?.longitude ?? null }),
+      });
       if (r.ok) {
         activeTripRef.current  = trip.id;
         activeVehicleRef.current = trip.vehicle_id;
