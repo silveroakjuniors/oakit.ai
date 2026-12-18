@@ -4570,7 +4570,7 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
 
       {locationSaved && (
         <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3 text-sm text-green-700 flex items-center gap-2">
-          <CheckCircle2 size={14} /> Location submitted — Pavan will review and approve it
+          <CheckCircle2 size={14} /> Location submitted — school admin will review and approve it
         </div>
       )}
 
@@ -4686,11 +4686,11 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
             )}
             {!approved && (a.status === 'active' || pending) && (
               <div className="px-5 py-3 border-t border-gray-100 bg-amber-50/60">
-                <p className="text-xs font-semibold text-gray-800">{pending ? 'Pickup location submitted — waiting for Pavan to approve' : 'Live tracking is not enabled yet'}</p>
+                <p className="text-xs font-semibold text-gray-800">{pending ? 'Pickup location submitted — waiting for the school to approve' : 'Live tracking is not enabled yet'}</p>
                 <p className="text-[11px] text-gray-500 mt-0.5">
                   {pending
-                    ? 'Your pickup location has been shared with Pavan (school admin). Once he approves it, the live bus map will appear here automatically.'
-                    : 'Set your pickup location so Pavan can approve it and enable vehicle tracking for your child.'}
+                    ? 'Your pickup location has been submitted to the school. Once approved, the live bus map will appear here automatically.'
+                    : 'Set your pickup location so the school admin can approve it and enable vehicle tracking for your child.'}
                 </p>
               </div>
             )}
@@ -4715,9 +4715,9 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
                 <div className="flex items-start gap-2">
                   <Clock size={14} className="text-amber-500 shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-xs font-semibold text-gray-800">Pickup location submitted — waiting for Pavan to approve</p>
+                    <p className="text-xs font-semibold text-gray-800">Pickup location submitted — waiting for the school to approve</p>
                     <p className="text-[11px] text-gray-500 mt-0.5">
-                      {pin?.formatted_address || 'Your submitted pickup location'} — Pavan is reviewing it. The live bus map will appear here once he approves.
+                      {pin?.formatted_address || 'Your submitted pickup location'} — The school admin is reviewing it. The live bus map will appear here once he approves.
                     </p>
                   </div>
                 </div>
@@ -4766,3 +4766,4 @@ function TransportTab({ assignments, tracking, locations, token, onTrackingUpdat
     </div>
   );
 }
+

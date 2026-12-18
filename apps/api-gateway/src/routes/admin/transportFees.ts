@@ -112,10 +112,12 @@ router.post('/plans', async (req: Request, res: Response) => {
     // One active plan per scope+frequency: route-specific, or the school default
     const routeId = route_id || null;
     const dup = await pool.query(
-      `SELECT id FROM transport_fee_plans
-       WHERE school_id=$1 AND frequency=$2 AND is_active=true
-         AND route_id IS $3 AND id!=$4`,
-      [sid(req), frequency, routeId, '00000000-0000-0000-0000-000000000000']
+      routeId
+        ? `SELECT id FROM transport_fee_plans
+           WHERE school_id=$1 AND frequency=$2 AND is_active=true AND route_id=$3`
+        : `SELECT id FROM transport_fee_plans
+           WHERE school_id=$1 AND frequency=$2 AND is_active=true AND route_id IS NULL`,
+      routeId ? [sid(req), frequency, routeId] : [sid(req), frequency]
     );
     if (dup.rows.length)
       return res.status(409).json({ error: `An active ${frequency} plan already exists for ${routeId ? 'this route' : 'the school'}. Edit it instead.` });

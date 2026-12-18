@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 /**
  * Parent Transportation
  * Flow: parent pins pickup location -> submitted for approval -> map hidden,
@@ -164,7 +164,7 @@ export default function ParentTransportPage() {
                     </span>
                   </div>
                   <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
-                    <span className="flex items-center gap-1"><Bus size={11} />{a.vehicle_reg || '—'}</span>
+                    <span className="flex items-center gap-1"><Bus size={11} />{a.vehicle_reg || 'â€”'}</span>
                     {a.driver_name && <span>{a.driver_name}</span>}
                     {a.pickup_stop && <span className="flex items-center gap-1"><MapPin size={10} />{a.pickup_stop}</span>}
                   </div>
@@ -188,7 +188,7 @@ export default function ParentTransportPage() {
                   </div>
                 )}
 
-                {/* Vehicle tracking — only after the pickup location is approved */}
+                {/* Vehicle tracking â€” only after the pickup location is approved */}
                 {locApproved && tr?.location && (() => {
                   const vLat = Number(tr.location.latitude), vLng = Number(tr.location.longitude);
                   const pin = latestLocation(a.student_id);
@@ -201,7 +201,7 @@ export default function ParentTransportPage() {
                     : null;
                   return (
                   <div className="border-t border-gray-100">
-                    {/* In-app live map — bus marker plus destination pin, no Google Maps handoff */}
+                    {/* In-app live map â€” bus marker plus destination pin, no Google Maps handoff */}
                     <LiveTrackingMap
                       bus={{
                         latitude: vLat, longitude: vLng,
@@ -218,13 +218,13 @@ export default function ParentTransportPage() {
                       {km != null && (
                         <p className="text-[11px] text-gray-500">
                           Vehicle is about {km.toFixed(1)} km from your pickup location
-                          {Number(tr.location.speed) > 0 ? ` · moving at ${Math.round(Number(tr.location.speed) * 3.6)} km/h` : ''}
+                          {Number(tr.location.speed) > 0 ? ` Â· moving at ${Math.round(Number(tr.location.speed) * 3.6)} km/h` : ''}
                         </p>
                       )}
                       {tr.stale && (
                         <div className="flex items-center gap-1.5 mt-1 text-[10px] text-amber-600">
                           <AlertTriangle size={10} />
-                          Signal lost — {Math.floor(tr.location.seconds_since_update / 60)}m ago
+                          Signal lost â€” {Math.floor(tr.location.seconds_since_update / 60)}m ago
                         </div>
                       )}
                     </div>
@@ -237,7 +237,7 @@ export default function ParentTransportPage() {
                   </div>
                 )}
 
-                {/* Location not approved yet — tracking stays hidden */}
+                {/* Location not approved yet â€” tracking stays hidden */}
                 {!locApproved && (a.status === 'active' || locPending) && (
                   <div className="px-5 py-4 border-t border-gray-100 bg-amber-50/60">
                     <div className="flex items-start gap-3">
@@ -246,12 +246,12 @@ export default function ParentTransportPage() {
                         : <MapPinned size={15} className="text-amber-500 shrink-0 mt-0.5" />}
                       <div className="flex-1">
                         <p className="text-xs font-semibold text-gray-800">
-                          {locPending ? 'Pickup location submitted — waiting for Pavan to approve' : 'Live tracking is not enabled yet'}
+                          {locPending ? 'Pickup location submitted â€” waiting for the school to approve' : 'Live tracking is not enabled yet'}
                         </p>
                         <p className="text-[11px] text-gray-500 mt-0.5">
                           {locPending
-                            ? 'Your pickup location has been shared with Pavan (school admin). Once he approves it, the live bus map will appear here automatically.'
-                            : 'Set your pickup location so Pavan can approve it and enable vehicle tracking for your child.'}
+                            ? 'Your pickup location has been submitted to the school. Once approved, the live bus map will appear here automatically.'
+                            : 'Set your pickup location so the school admin can approve it and enable vehicle tracking for your child.'}
                         </p>
                         {!locPending && (
                           <button onClick={() => setTab('location')}
@@ -293,9 +293,9 @@ export default function ParentTransportPage() {
                   <div>
                     <h3 className="text-sm font-bold text-gray-900">{a.student_name}</h3>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      {pending ? 'Location submitted — Pavan will review and approve it'
+                      {pending ? 'Location submitted â€” school admin will review and approve it'
                         : approved ? 'The location submitted by you is approved'
-                        : needsRevision ? 'Location needs changes — edit your current location'
+                        : needsRevision ? 'Location needs changes â€” edit your current location'
                         : 'Tap to set your pickup location'}
                     </p>
                   </div>
@@ -319,28 +319,28 @@ export default function ParentTransportPage() {
                   )}
                 </div>
 
-                {/* Waiting for approval — map widget hidden */}
+                {/* Waiting for approval â€” map widget hidden */}
                 {pending && loc && (
                   <div className="border-t border-gray-100 px-5 py-4 bg-amber-50/60">
                     <div className="flex items-start gap-3">
                       <Clock size={16} className="text-amber-500 shrink-0 mt-0.5" />
                       <div className="flex-1">
-                        <p className="text-xs font-bold text-gray-800">Pickup location submitted — waiting for Pavan to approve</p>
+                        <p className="text-xs font-bold text-gray-800">Pickup location submitted â€” waiting for the school to approve</p>
                         <p className="text-[11px] text-gray-500 mt-0.5">
-                          {new Date(loc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · {new Date(loc.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}
+                          {new Date(loc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} Â· {new Date(loc.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}
                         </p>
                         <div className="flex items-start gap-1.5 mt-2">
                           <MapPin size={12} className="text-green-600 mt-0.5 shrink-0" />
                           <p className="text-xs text-gray-700">{loc.formatted_address || `${Number(loc.latitude).toFixed(5)}, ${Number(loc.longitude).toFixed(5)}`}</p>
                         </div>
                         {loc.landmark && <p className="text-[11px] text-gray-400 mt-0.5">Landmark: {loc.landmark}</p>}
-                        <p className="text-[11px] text-gray-400 mt-2">Pavan (school admin) will review your location and approve it. The live bus map appears automatically once he approves.</p>
+                        <p className="text-[11px] text-gray-400 mt-2">The school admin will review your location and approve it. The live bus map appears automatically once he approves.</p>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Approved — show confirmation, no map widget */}
+                {/* Approved â€” show confirmation, no map widget */}
                 {approved && (loc || a.location_address) && (
                   <div className="border-t border-gray-100 px-5 py-4 bg-green-50/60">
                     <div className="flex items-start gap-3">
@@ -359,7 +359,7 @@ export default function ParentTransportPage() {
                   </div>
                 )}
 
-                {/* Rejected / change requested — show school note and allow re-submission */}
+                {/* Rejected / change requested â€” show school note and allow re-submission */}
                 {needsRevision && loc && (
                   <div className="border-t border-gray-100 px-5 py-4 bg-blue-50/50">
                     <div className="flex items-start gap-3">
@@ -375,7 +375,7 @@ export default function ParentTransportPage() {
                   </div>
                 )}
 
-                {/* Map widget only while setting or editing a location — never while a submission is pending */}
+                {/* Map widget only while setting or editing a location â€” never while a submission is pending */}
                 {locationStudentId === a.student_id && !pending && (
                   <div className="border-t border-gray-100 p-4">
                     <LocationPicker
@@ -396,3 +396,5 @@ export default function ParentTransportPage() {
     </div>
   );
 }
+
+
