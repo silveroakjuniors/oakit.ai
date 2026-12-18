@@ -14,7 +14,7 @@ import { Loader2 } from 'lucide-react';
 // No 'places' library in useJsApiLoader — we import it dynamically ourselves
 const LIBRARIES: never[] = [];
 
-const SCHOOL_CENTER = { lat: 12.9850, lng: 77.6450 }; // Seegehalli, Bengaluru
+const SCHOOL_CENTER = { lat: 12.9850, lng: 77.6450 }; // Seegehalli, Bengaluru — fallback only
 const SCHOOL_BOUNDS = {
   north: SCHOOL_CENTER.lat + 0.18,
   south: SCHOOL_CENTER.lat - 0.18,
@@ -40,13 +40,32 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
     libraries: LIBRARIES as any,
   });
 
-  const [center, setCenter]       = useState(SCHOOL_CENTER);
+  const [center, setCenter]       = useState(SCHOOL_CENTER); // will update to GPS immediately
   const [markerPos, setMarkerPos] = useState<{ lat: number; lng: number } | null>(null);
   const [address, setAddress]     = useState('');
   const [landmark, setLandmark]   = useState('');
+  const [gpsReady, setGpsReady]   = useState(false); // prevent map flash on Bengaluru before GPS resolves
   const mapRef        = useRef<google.maps.Map | null>(null);
   const acContainerRef = useRef<HTMLDivElement | null>(null);
   const acElementRef   = useRef<any>(null); // PlaceAutocompleteElement instance
+
+  // ── Get GPS early — before map renders so it opens on the user, not Bengaluru ──
+  useEffect(() => {
+    if (!navigator.geolocation) { setGpsReady(true); return; }
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        // Only use GPS if within the school bounds
+        if (loc.lat > SCHOOL_BOUNDS.south && loc.lat < SCHOOL_BOUNDS.north &&
+            loc.lng > SCHOOL_BOUNDS.west  && loc.lng < SCHOOL_BOUNDS.east) {
+          setCenter(loc);
+        }
+        setGpsReady(true);
+      },
+      () => setGpsReady(true), // GPS denied → fall back to Bengaluru
+      { timeout: 5000, maximumAge: 30000 }
+    );
+  }, []);
 
   // ── Mount PlaceAutocompleteElement once Maps JS API is loaded ───────────────
   useEffect(() => {
@@ -121,16 +140,7 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
   // ── Map setup ────────────────────────────────────────────────────────────────
   const onMapLoad = useCallback((map: google.maps.Map) => {
     mapRef.current = map;
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(pos => {
-        const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        if (loc.lat > SCHOOL_BOUNDS.south && loc.lat < SCHOOL_BOUNDS.north &&
-            loc.lng > SCHOOL_BOUNDS.west  && loc.lng < SCHOOL_BOUNDS.east) {
-          setCenter(loc);
-          map.panTo(loc);
-        }
-      }, () => {});
-    }
+    // GPS centering is done before render — just apply restrictions here
     map.setOptions({ restriction: { latLngBounds: SCHOOL_BOUNDS, strictBounds: false }, minZoom: 11 });
   }, []);
 
@@ -157,9 +167,10 @@ export default function LocationPicker({ onSubmit, saving }: Props) {
     } catch {}
   }
 
-  if (!isLoaded) return (
+  if (!isLoaded || !gpsReady) return (
     <div className="flex items-center justify-center h-32 gap-2 text-gray-400">
-      <Loader2 size={16} className="animate-spin" /> Loading map...
+      <Loader2 size={16} className="animate-spin" />
+      {!isLoaded ? 'Loading map...' : 'Getting your location...'}
     </div>
   );
 
