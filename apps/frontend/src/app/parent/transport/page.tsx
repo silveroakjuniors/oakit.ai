@@ -246,12 +246,12 @@ export default function ParentTransportPage() {
                         : <MapPinned size={15} className="text-amber-500 shrink-0 mt-0.5" />}
                       <div className="flex-1">
                         <p className="text-xs font-semibold text-gray-800">
-                          {locPending ? 'Waiting for approval' : 'Live tracking is not enabled yet'}
+                          {locPending ? 'Pickup location submitted — waiting for Pavan to approve' : 'Live tracking is not enabled yet'}
                         </p>
                         <p className="text-[11px] text-gray-500 mt-0.5">
                           {locPending
-                            ? 'Your pickup location has been submitted and is awaiting school approval. Vehicle tracking starts once it is approved.'
-                            : 'Set your pickup location and get it approved by the school to enable vehicle tracking.'}
+                            ? 'Your pickup location has been shared with Pavan (school admin). Once he approves it, the live bus map will appear here automatically.'
+                            : 'Set your pickup location so Pavan can approve it and enable vehicle tracking for your child.'}
                         </p>
                         {!locPending && (
                           <button onClick={() => setTab('location')}
@@ -293,7 +293,7 @@ export default function ParentTransportPage() {
                   <div>
                     <h3 className="text-sm font-bold text-gray-900">{a.student_name}</h3>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      {pending ? 'Location submitted — school will review and approve'
+                      {pending ? 'Location submitted — Pavan will review and approve it'
                         : approved ? 'The location submitted by you is approved'
                         : needsRevision ? 'Location needs changes — edit your current location'
                         : 'Tap to set your pickup location'}
@@ -325,16 +325,16 @@ export default function ParentTransportPage() {
                     <div className="flex items-start gap-3">
                       <Clock size={16} className="text-amber-500 shrink-0 mt-0.5" />
                       <div className="flex-1">
-                        <p className="text-xs font-bold text-gray-800">Waiting for approval</p>
+                        <p className="text-xs font-bold text-gray-800">Pickup location submitted — waiting for Pavan to approve</p>
                         <p className="text-[11px] text-gray-500 mt-0.5">
-                          Submitted on {new Date(loc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · {new Date(loc.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}
+                          {new Date(loc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · {new Date(loc.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}
                         </p>
                         <div className="flex items-start gap-1.5 mt-2">
                           <MapPin size={12} className="text-green-600 mt-0.5 shrink-0" />
                           <p className="text-xs text-gray-700">{loc.formatted_address || `${Number(loc.latitude).toFixed(5)}, ${Number(loc.longitude).toFixed(5)}`}</p>
                         </div>
                         {loc.landmark && <p className="text-[11px] text-gray-400 mt-0.5">Landmark: {loc.landmark}</p>}
-                        <p className="text-[11px] text-gray-400 mt-2">The school is reviewing this location. You will be notified once it is approved.</p>
+                        <p className="text-[11px] text-gray-400 mt-2">Pavan (school admin) will review your location and approve it. The live bus map appears automatically once he approves.</p>
                       </div>
                     </div>
                   </div>
