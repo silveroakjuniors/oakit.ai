@@ -44,4 +44,41 @@ router.put('/', async (req: Request, res: Response) => {
   }
 });
 
+// PATCH /email — save parent email address(es)
+router.patch('/email', async (req: Request, res: Response) => {
+  try {
+    const { user_id, school_id } = req.user!;
+    const { email, father_email, mother_email } = req.body;
+
+    // At least one email must be provided
+    const primary = (email || father_email || mother_email || '').trim().toLowerCase();
+    if (!primary) return res.status(400).json({ error: 'At least one email address is required' });
+
+    // Validate all provided
+    const validate = (e?: string) => !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
+    if (!validate(email) || !validate(father_email) || !validate(mother_email)) {
+      return res.status(400).json({ error: 'One or more email addresses are invalid' });
+    }
+
+    await pool.query(
+      `UPDATE parent_users
+       SET email          = COALESCE($1, email),
+           father_email   = COALESCE($2, father_email),
+           mother_email   = COALESCE($3, mother_email),
+           email_notifications_enabled = true
+       WHERE id = $4 AND school_id = $5`,
+      [
+        email?.trim().toLowerCase() || null,
+        father_email?.trim().toLowerCase() || null,
+        mother_email?.trim().toLowerCase() || null,
+        user_id, school_id,
+      ]
+    );
+    return res.json({ success: true, email: email || father_email || mother_email });
+  } catch (err) {
+    console.error('[parent/settings/email]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;

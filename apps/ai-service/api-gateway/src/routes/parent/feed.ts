@@ -29,88 +29,90 @@ router.get('/', async (req: Request, res: Response) => {
       [user_id]
     );
 
-    const feed = [];
-    for (const link of links.rows) {
+    if (links.rows.length === 0) return res.json([]);
+
+    const sectionIds: string[] = [...new Set(links.rows.map((l: any) => l.section_id))];
+
+    // Single query: completions + chunk labels + special day for ALL children at once
+    const bulk = await pool.query(
+      `WITH
+        -- Completions for all relevant sections on this date
+        comps AS (
+          SELECT dc.section_id,
+                 dc.covered_chunk_ids,
+                 dc.settling_day_note,
+                 COALESCE(
+                   (SELECT array_agg(cc.topic_label ORDER BY cc.chunk_index)
+                    FROM curriculum_chunks cc
+                    WHERE cc.id = ANY(dc.covered_chunk_ids)),
+                   ARRAY[]::text[]
+                 ) AS topic_labels
+          FROM daily_completions dc
+          WHERE dc.section_id = ANY($1::uuid[])
+            AND dc.completion_date = $2
+        ),
+        -- Special day for the school (same for every child — query once)
+        special AS (
+          SELECT label, day_type
+          FROM special_days
+          WHERE school_id = $3 AND day_date = $2
+          LIMIT 1
+        )
+      SELECT
+        comps.section_id,
+        comps.covered_chunk_ids,
+        comps.topic_labels,
+        comps.settling_day_note,
+        special.label    AS special_label,
+        special.day_type AS special_day_type
+      FROM comps
+      FULL OUTER JOIN special ON true`,
+      [sectionIds, feedDate, school_id]
+    );
+
+    // Index results by section_id for O(1) lookup
+    const compsBySection = new Map<string, any>();
+    let specialDay: { label: string; day_type: string } | null = null;
+
+    for (const row of bulk.rows) {
+      if (row.section_id) compsBySection.set(row.section_id, row);
+      if (row.special_label && !specialDay) {
+        specialDay = { label: row.special_label, day_type: row.special_day_type };
+      }
+    }
+
+    // If the special day came back but no completion row joined it, check the special columns from any row
+    if (!specialDay && bulk.rows.length > 0 && bulk.rows[0].special_label) {
+      specialDay = { label: bulk.rows[0].special_label, day_type: bulk.rows[0].special_day_type };
+    }
+
+    // Build the feed response — no more per-child DB calls
+    const feed = links.rows.map((link: any) => {
       const { student_id, student_name, section_id } = link;
+      const comp = compsBySection.get(section_id);
 
-      // Check for completion
-      const completionRow = await pool.query(
-        `SELECT id, covered_chunk_ids, settling_day_note FROM daily_completions
-         WHERE section_id = $1 AND completion_date = $2`,
-        [section_id, feedDate]
-      );
-
-      if (completionRow.rows.length > 0) {
-        const comp = completionRow.rows[0];
-        // Get topic labels for covered chunks
-        let topic_labels: string[] = [];
-        if (comp.covered_chunk_ids?.length > 0) {
-          const chunksRow = await pool.query(
-            `SELECT cc.topic_label, cc.content FROM curriculum_chunks cc WHERE cc.id = ANY($1::uuid[])`,
-            [comp.covered_chunk_ids]
-          );
-          // Parse subjects from content and enrich with resource lookup
-          const allContent = chunksRow.rows.map((r: any) => r.content || r.topic_label).join('\n');
-          // Extract resource numbers and look them up
-          const refNums: string[] = [...(allContent.match(/\b(\d{2,4})\b/g) || []), ...(allContent.match(/\b(w\d{4})\b/gi) || [])];
-          let resourceMap: Record<string, { topic: string; book_page: string }> = {};
-          if (refNums.length > 0) {
-            const resRows = await pool.query(
-              `SELECT resource_id, topic, book_page FROM curriculum_resources WHERE school_id = $1 AND resource_id = ANY($2)`,
-              [school_id, [...new Set(refNums)]]
-            );
-            for (const r of resRows.rows) resourceMap[r.resource_id] = { topic: r.topic, book_page: r.book_page };
-          }
-          // Build enriched topic labels
-          topic_labels = chunksRow.rows.map((r: any) => {
-            let label = r.topic_label || '';
-            // Parse subjects from content
-            const content = r.content || '';
-            const lines = content.split('\n').filter((l: string) => l.includes(':'));
-            if (lines.length > 0) {
-              return lines.map((line: string) => {
-                // Enrich numbers in the line
-                let enriched = line;
-                for (const [rid, info] of Object.entries(resourceMap)) {
-                  if (enriched.includes(rid)) {
-                    enriched = enriched.replace(new RegExp(`\\b${rid}\\b`), `${rid} (${info.topic}, pg ${info.book_page})`);
-                  }
-                }
-                return enriched;
-              });
-            }
-            return [label];
-          }).flat();
-        }
-        feed.push({
+      if (comp) {
+        return {
           student_id,
           student_name,
           type: 'curriculum',
-          topic_labels,
+          topic_labels: comp.topic_labels ?? [],
           settling_day_note: comp.settling_day_note ?? null,
-        });
-        continue;
+        };
       }
 
-      // Check for special day
-      const specialRow = await pool.query(
-        `SELECT label, day_type FROM special_days
-         WHERE school_id = $1 AND day_date = $2 LIMIT 1`,
-        [school_id, feedDate]
-      );
-      if (specialRow.rows.length > 0) {
-        feed.push({
+      if (specialDay) {
+        return {
           student_id,
           student_name,
           type: 'special_day',
-          label: specialRow.rows[0].label,
-          day_type: specialRow.rows[0].day_type,
-        });
-        continue;
+          label: specialDay.label,
+          day_type: specialDay.day_type,
+        };
       }
 
-      feed.push({ student_id, student_name, type: 'empty' });
-    }
+      return { student_id, student_name, type: 'empty' };
+    });
 
     return res.json(feed);
   } catch (err) {

@@ -61,7 +61,7 @@ router.get('/staff', async (req, res) => {
          LIMIT 1
        ) ol ON true
        WHERE u.school_id = $1
-         AND LOWER(COALESCE(u.role, r.name, 'staff')) NOT IN ('super_admin', 'franchise_admin', 'parent', 'student')
+         AND LOWER(COALESCE(u.role, r.name, 'staff')) NOT IN ('super_admin', 'franchise_admin', 'parent', 'student', 'admin')
          AND u.is_active = true
        ORDER BY u.name ASC`,
       [schoolId]
@@ -97,7 +97,7 @@ router.post('/staff/:userId/config', permissionGuard('EDIT_SALARY'), async (req,
       `INSERT INTO staff_salary_config (school_id, user_id, gross_salary, components, effective_from)
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (school_id, user_id, effective_from)
-       DO UPDATE SET gross_salary = $3, components = $4, updated_at = now()
+       DO UPDATE SET gross_salary = $3, components = $4
        RETURNING *`,
       [schoolId, userId, gross_salary, JSON.stringify(components || []), effective_from]
     );

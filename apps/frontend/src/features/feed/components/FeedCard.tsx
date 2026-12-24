@@ -20,7 +20,6 @@ export default function FeedCard({ post, onLike, onDelete, schoolName, instagram
   const [liking, setLiking] = useState(false);
   const [igCount, setIgCount] = useState((post as any).instagram_shares || 0);
   const [fbCount, setFbCount] = useState((post as any).facebook_shares || 0);
-  const [dlCount, setDlCount] = useState((post as any).downloads || 0);
 
   const timeAgo = (() => {
     const diff = Date.now() - new Date(post.created_at).getTime();
@@ -41,15 +40,14 @@ export default function FeedCard({ post, onLike, onDelete, schoolName, instagram
     finally { setLiking(false); }
   }
 
-  async function trackEngagement(action: 'instagram_share' | 'facebook_share' | 'download') {
+  async function trackEngagement(action: 'instagram_share' | 'facebook_share') {
     const token = getToken() || '';
     try {
-      const res = await apiPost<{ instagram_share: number; facebook_share: number; download: number }>(
+      const res = await apiPost<{ instagram_share: number; facebook_share: number }>(
         `/api/v1/feed/posts/${post.id}/engage`, { action }, token
       );
       setIgCount(res.instagram_share || 0);
       setFbCount(res.facebook_share || 0);
-      setDlCount(res.download || 0);
     } catch { /* non-critical */ }
   }
 
@@ -78,24 +76,6 @@ export default function FeedCard({ post, onLike, onDelete, schoolName, instagram
     window.open(fbUrl, '_blank', 'noopener,noreferrer,width=600,height=500');
   }
 
-  async function downloadImage() {
-    trackEngagement('download');
-    const img = post.images?.[0];
-    if (!img) return;
-    try {
-      const response = await fetch(img);
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Oakit_sojs-${post.id.slice(0, 8)}${img.includes('.mp4') || img.includes('video') ? '.mp4' : '.jpg'}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch { window.open(img, '_blank'); }
-  }
-
   const roleLabel = post.poster_role === 'teacher' ? '\uD83D\uDC69\u200D\uD83C\uDFEB' : post.poster_role === 'admin' ? '\uD83C\uDFEB' : '\uD83C\uDF93';
   const scopeLabel = post.post_scope === 'school' ? 'School' : post.section_label ? `${post.section_label}` : '';
 
@@ -121,7 +101,7 @@ export default function FeedCard({ post, onLike, onDelete, schoolName, instagram
       </div>
 
       {/* Images */}
-      <ImageCarousel images={post.images} />
+      <ImageCarousel images={post.images} mediaTypes={post.media_types} />
 
       {/* Actions */}
       <div className="flex items-center gap-3 px-4 py-3">
@@ -158,16 +138,7 @@ export default function FeedCard({ post, onLike, onDelete, schoolName, instagram
           {fbCount > 0 && <span className="text-[10px] text-neutral-500">{fbCount}</span>}
         </button>
 
-        {/* Download */}
-        <button onClick={downloadImage} title="Download image"
-          className="flex items-center gap-0.5 text-neutral-400 hover:text-neutral-600 transition-colors">
-          <span className="flex items-center justify-center w-7 h-7 rounded-full bg-neutral-100 text-neutral-600 hover:bg-neutral-200 active:scale-95 transition-all">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-          </span>
-          {dlCount > 0 && <span className="text-[10px] text-neutral-500">{dlCount}</span>}
-        </button>
+        {/* No per-post download here — parents download photos via the View All button */}
       </div>
 
       {/* Caption */}

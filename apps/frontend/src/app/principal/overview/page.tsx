@@ -202,15 +202,15 @@ export default function PrincipalOverviewPage() {
             <p className="text-sm font-bold text-neutral-800 mb-4">🏫 School Health</p>
             <div className="grid grid-cols-3 gap-4 mb-4">
               <div className="flex flex-col items-center gap-1">
-                <DonutChart pct={ov.summary.avg_coverage_pct} color="#10b981" />
+                <DonutChart pct={ov.summary.avg_coverage_pct} color="#1B4332" />
                 <p className="text-xs text-neutral-500 text-center">Curriculum<br/>Coverage</p>
               </div>
               <div className="flex flex-col items-center gap-1">
-                <DonutChart pct={ov.summary.total_teachers > 0 ? Math.round((ov.summary.assigned_teachers / ov.summary.total_teachers) * 100) : 0} color="#6366f1" />
+                <DonutChart pct={ov.summary.total_teachers > 0 ? Math.round((ov.summary.assigned_teachers / ov.summary.total_teachers) * 100) : 0} color="#E8960C" />
                 <p className="text-xs text-neutral-500 text-center">Teachers<br/>Assigned</p>
               </div>
               <div className="flex flex-col items-center gap-1">
-                <DonutChart pct={ov.summary.total_sections > 0 ? Math.round((ov.summary.total_sections / ov.summary.total_sections) * 100) : 0} color="#f59e0b" size={80} />
+                <DonutChart pct={ov.summary.total_sections > 0 ? Math.round((ov.summary.total_sections / ov.summary.total_sections) * 100) : 0} color="#E8960C" size={80} />
                 <p className="text-xs text-neutral-500 text-center">Sections<br/>Active</p>
               </div>
             </div>
@@ -239,7 +239,7 @@ export default function PrincipalOverviewPage() {
             <BarChart data={ov.classes.map(c => ({
               label: c.class_name,
               value: c.avg_coverage_pct,
-              color: c.avg_coverage_pct >= 75 ? '#10b981' : c.avg_coverage_pct >= 40 ? '#f59e0b' : '#ef4444',
+              color: c.avg_coverage_pct >= 75 ? '#1B4332' : c.avg_coverage_pct >= 40 ? '#E8960C' : '#ef4444',
             }))} />
             <div className="mt-4 space-y-2">
               {ov.classes.map(c => (

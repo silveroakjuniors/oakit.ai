@@ -68,7 +68,7 @@ function AttendanceDrillDown({
                     `${v} students (${p.payload.full})`,
                     name === 'present' ? 'Present' : 'Absent',
                   ]} />
-                <Bar dataKey="present" name="Present" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="present" name="Present" fill="#1B4332" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="absent"  name="Absent"  fill="#f87171" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -89,7 +89,7 @@ function AttendanceDrillDown({
                     </div>
                     <div className="w-full bg-neutral-200 rounded-full h-1.5 overflow-hidden">
                       <div className="h-1.5 rounded-full transition-all"
-                        style={{ width: `${pct}%`, background: pct >= 80 ? '#10b981' : pct >= 60 ? '#f59e0b' : '#f87171' }} />
+                        style={{ width: `${pct}%`, background: pct >= 80 ? '#1B4332' : pct >= 60 ? '#E8960C' : '#ef4444' }} />
                     </div>
                     <p className="text-[9px] text-neutral-400 mt-0.5">
                       {c.present} present · {c.absent} absent · {c.total} total
@@ -123,7 +123,7 @@ export default function SchoolHealthCharts({ ctx, avgCovPct, attPct, planPct, by
 
   // Attendance pie (for the clickable card)
   const attPie = [
-    { name: 'Present',    value: ctx.summary.total_present,  color: '#10b981' },
+    { name: 'Present',    value: ctx.summary.total_present,  color: '#1B4332' },
     { name: 'Absent',     value: ctx.summary.total_absent,   color: '#f87171' },
     {
       name: 'Not Marked',
@@ -141,25 +141,25 @@ export default function SchoolHealthCharts({ ctx, avgCovPct, attPct, planPct, by
     {
       label: 'Curriculum', value: avgCovPct,
       sub: 'avg coverage',
-      color: '#10b981', track: '#d1fae5',
+      color: '#1B4332', track: '#E8960C20',
       href: '/principal/coverage',
     },
     {
       label: 'Att. Submitted', value: attPct,
       sub: `${ctx.summary.attendance_submitted}/${totalSections}`,
-      color: '#6366f1', track: '#e0e7ff',
+      color: '#E8960C', track: '#E8960C20',
       href: '/principal/attendance',
     },
     {
       label: 'Plans Done', value: planPct,
       sub: `${ctx.summary.plans_completed ?? 0}/${totalSections}`,
-      color: '#f59e0b', track: '#fef3c7',
+      color: '#2d6a4f', track: '#1B433220',
       href: '/principal/teachers',
     },
     {
       label: 'Homework', value: hwPct,
       sub: `${ctx.summary.homework_sent ?? 0}/${totalSections}`,
-      color: '#38bdf8', track: '#e0f2fe',
+      color: '#1B4332', track: '#1B433220',
       href: '/principal/teachers',
     },
   ];
@@ -167,21 +167,24 @@ export default function SchoolHealthCharts({ ctx, avgCovPct, attPct, planPct, by
   return (
     <>
       <div className="space-y-3">
-        <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
-          Today's School Health
-        </p>
+        <div className="flex items-center gap-2">
+          <div className="h-px flex-1 bg-neutral-200/60" />
+          <p className="text-[10px] font-semibold text-neutral-400 uppercase tracking-widest px-2">Today's School Health</p>
+          <div className="h-px flex-1 bg-neutral-200/60" />
+        </div>
 
         {/* ── 4 KPI rings — each is a link to the relevant page ── */}
-        <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm p-4">
+        <div className="bg-white rounded-2xl shadow-sm p-5" style={{ border: '1px solid rgba(27,67,50,0.08)' }}>
           {/* 2x2 on mobile, 4x1 on sm+ */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {kpis.map(m => (
               <Link key={m.label} href={m.href}
-                className="flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-neutral-50 transition-colors group">
+                className="flex flex-col items-center gap-2 p-3 rounded-2xl hover:bg-neutral-50 transition-colors group"
+                style={{ border: '1px solid rgba(0,0,0,0.04)' }}>
                 {/* SVG ring */}
-                <div className="relative w-12 h-12 sm:w-14 sm:h-14">
+                <div className="relative w-14 h-14 sm:w-16 sm:h-16">
                   <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
-                    <circle cx="18" cy="18" r="15.9" fill="none" stroke={m.track} strokeWidth="3.5" />
+                    <circle cx="18" cy="18" r="15.9" fill="none" stroke="#f3f4f6" strokeWidth="3.5" />
                     <circle cx="18" cy="18" r="15.9" fill="none" stroke={m.color} strokeWidth="3.5"
                       strokeDasharray={`${m.value} ${100 - m.value}`}
                       strokeLinecap="round"
@@ -189,14 +192,14 @@ export default function SchoolHealthCharts({ ctx, avgCovPct, attPct, planPct, by
                     />
                   </svg>
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-[11px] font-black" style={{ color: m.color }}>{m.value}%</span>
+                    <span className="text-[13px] font-black" style={{ color: m.color }}>{m.value}%</span>
                   </div>
                 </div>
                 <div className="text-center">
-                  <p className="text-[10px] font-bold text-neutral-700 group-hover:text-[#1B4332] transition-colors leading-tight">
+                  <p className="text-[11px] font-bold text-neutral-700 group-hover:text-[#1B4332] transition-colors leading-tight">
                     {m.label}
                   </p>
-                  <p className="text-[9px] text-neutral-400 leading-tight">{m.sub}</p>
+                  <p className="text-[9px] text-neutral-400 leading-tight mt-0.5">{m.sub}</p>
                 </div>
               </Link>
             ))}
@@ -208,7 +211,8 @@ export default function SchoolHealthCharts({ ctx, avgCovPct, attPct, planPct, by
         {(ctx.summary.total_present > 0 || ctx.summary.total_absent > 0) && (
         <button
           onClick={() => setShowAttDrill(true)}
-          className="w-full bg-white rounded-2xl border border-neutral-100 shadow-sm p-4 hover:border-[#1B4332]/30 hover:shadow-md transition-all text-left group"
+          className="w-full bg-white rounded-2xl shadow-sm p-4 hover:shadow-md transition-all text-left group"
+          style={{ border: '1px solid rgba(27,67,50,0.08)' }}
         >
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-bold text-neutral-700">📊 Attendance Breakdown</p>

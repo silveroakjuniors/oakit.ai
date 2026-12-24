@@ -1,11 +1,9 @@
 'use client';
 import Link from 'next/link';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Gift, KeyRound, Trash2 } from 'lucide-react';
 import type { PendingApprovals } from './types';
 
-interface Props {
-  pending: PendingApprovals;
-}
+interface Props { pending: PendingApprovals; }
 
 export default function PendingApprovalsBanner({ pending }: Props) {
   const total = pending.concessions + pending.overrides + pending.cancellations;
@@ -14,31 +12,31 @@ export default function PendingApprovalsBanner({ pending }: Props) {
   const items = [
     pending.concessions > 0 && {
       href: '/principal/finance/concessions',
-      emoji: '🎁',
+      Icon: Gift,
       label: 'Fee Concessions',
       sub: `${pending.concessions} request${pending.concessions !== 1 ? 's' : ''} awaiting approval`,
       count: pending.concessions,
     },
     pending.overrides > 0 && {
       href: '/principal/finance/overrides',
-      emoji: '🔑',
+      Icon: KeyRound,
       label: 'Duplicate Reference Overrides',
       sub: `${pending.overrides} payment${pending.overrides !== 1 ? 's' : ''} with duplicate ref`,
       count: pending.overrides,
     },
     pending.cancellations > 0 && {
       href: '/principal/finance/cancellations',
-      emoji: '🗑️',
+      Icon: Trash2,
       label: 'Receipt Cancellations',
       sub: `${pending.cancellations} receipt${pending.cancellations !== 1 ? 's' : ''} requested for cancellation`,
       count: pending.cancellations,
     },
-  ].filter(Boolean) as { href: string; emoji: string; label: string; sub: string; count: number }[];
+  ].filter(Boolean) as { href: string; Icon: any; label: string; sub: string; count: number }[];
 
   return (
-    <div className="rounded-2xl overflow-hidden border-2 border-red-200 shadow-sm">
-      <div className="bg-gradient-to-r from-red-600 to-rose-500 px-4 py-2.5 flex items-center gap-2">
-        <AlertTriangle className="w-4 h-4 text-white shrink-0" />
+    <div className="rounded-2xl overflow-hidden border border-red-200 shadow-sm">
+      <div className="px-4 py-2.5 flex items-center gap-2" style={{ background: '#1B4332' }}>
+        <AlertTriangle className="w-4 h-4 text-white/80 shrink-0" />
         <p className="text-white text-sm font-bold">
           {total} Finance Approval{total !== 1 ? 's' : ''} Needed
         </p>
@@ -51,7 +49,9 @@ export default function PendingApprovalsBanner({ pending }: Props) {
             className="flex items-center justify-between px-4 py-3 hover:bg-red-100/60 transition-colors"
           >
             <div className="flex items-center gap-3">
-              <span className="text-lg">{item.emoji}</span>
+              <div className="w-8 h-8 rounded-xl bg-red-100 flex items-center justify-center shrink-0">
+                <item.Icon className="w-4 h-4 text-red-600" />
+              </div>
               <div>
                 <p className="text-sm font-semibold text-red-800">{item.label}</p>
                 <p className="text-xs text-red-500">{item.sub}</p>

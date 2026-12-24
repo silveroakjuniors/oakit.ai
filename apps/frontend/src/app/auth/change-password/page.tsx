@@ -2,7 +2,7 @@
 
 import { useState, useEffect, FormEvent, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Button, Card, Input } from '@/components/ui';
+import { Button, Card, Input, PasswordInput } from '@/components/ui';
 import { apiPost, apiGet } from '@/lib/api';
 import { getToken, getRole } from '@/lib/auth';
 
@@ -98,17 +98,15 @@ function ChangePasswordPage() {
                 : 'You must set a new password before continuing.'}
             </p>
             <form onSubmit={handlePasswordChange} className="flex flex-col gap-4">
-              <Input
+              <PasswordInput
                 label="New Password"
-                type="password"
                 placeholder="At least 6 characters"
                 value={newPassword}
                 onChange={e => setNewPassword(e.target.value)}
                 required
               />
-              <Input
+              <PasswordInput
                 label="Confirm Password"
-                type="password"
                 placeholder="Repeat new password"
                 value={confirmPassword}
                 onChange={e => setConfirmPassword(e.target.value)}

@@ -5,17 +5,22 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { getToken, getRole } from '@/lib/auth';
 
+import {
+  DollarSign, CreditCard, Tag, Package, FileText, Briefcase,
+  Search, BarChart2, Lock,
+} from 'lucide-react';
+
 const FINANCE_NAV = [
-  { href: '/principal/finance',                       label: 'Overview',              icon: '💰' },
-  { href: '/principal/finance/fees',                  label: 'Collect Fee',           icon: '💳' },
-  { href: '/principal/finance/fee-structures',        label: 'Fee Structures',        icon: '🏷️' },
-  { href: '/principal/finance/concessions',           label: 'Concessions',           icon: '🎁' },
-  { href: '/principal/finance/expenses',              label: 'Expenses',              icon: '🧾' },
-  { href: '/principal/finance/salary',                label: 'Salary',                icon: '👔' },
-  { href: '/principal/finance/reconciliation',        label: 'Cash Reconciliation',   icon: '💵' },
-  { href: '/principal/finance/reconciliation/online', label: 'Online Reconciliation', icon: '🔍' },
-  { href: '/principal/finance/reports',               label: 'Reports',               icon: '📈' },
-  { href: '/principal/finance/permissions',           label: 'Permissions',           icon: '🔐' },
+  { href: '/principal/finance',                       label: 'Overview',              Icon: DollarSign },
+  { href: '/principal/finance/fees',                  label: 'Collect Fee',           Icon: CreditCard },
+  { href: '/principal/finance/fee-structures',        label: 'Fee Structures',        Icon: Tag },
+  { href: '/principal/finance/concessions',           label: 'Concessions',           Icon: Package },
+  { href: '/principal/finance/expenses',              label: 'Expenses',              Icon: FileText },
+  { href: '/principal/finance/salary',                label: 'Salary',                Icon: Briefcase },
+  { href: '/principal/finance/reconciliation',        label: 'Cash Reconciliation',   Icon: Search },
+  { href: '/principal/finance/reconciliation/online', label: 'Online Reconciliation', Icon: BarChart2 },
+  { href: '/principal/finance/reports',               label: 'Reports',               Icon: BarChart2 },
+  { href: '/principal/finance/permissions',           label: 'Permissions',           Icon: Lock },
 ];
 
 export default function PrincipalFinanceLayout({ children }: { children: React.ReactNode }) {
@@ -61,6 +66,7 @@ export default function PrincipalFinanceLayout({ children }: { children: React.R
           {FINANCE_NAV.map(item => {
             const isActive = pathname === item.href ||
               (item.href !== '/principal/finance' && pathname.startsWith(item.href));
+            const ItemIcon = item.Icon;
             return (
               <Link
                 key={item.href}
@@ -72,7 +78,7 @@ export default function PrincipalFinanceLayout({ children }: { children: React.R
                     : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700'
                 }`}
               >
-                <span>{item.icon}</span>
+                <ItemIcon size={12}/>
                 <span>{item.label}</span>
               </Link>
             );

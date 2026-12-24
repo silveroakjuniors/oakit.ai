@@ -376,4 +376,61 @@ router.delete('/:id/permanent', async (req: Request, res: Response) => {
   }
 });
 
+// ── PUT /api/v1/admin/users/:id/email — update staff email ───────────────────
+router.put('/:id/email', async (req: Request, res: Response) => {
+  try {
+    const schoolId = req.user!.school_id;
+    const { id } = req.params;
+    const { email } = req.body as { email?: string };
+
+    if (!email?.trim()) return res.status(400).json({ error: 'email is required' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+
+    const check = await pool.query(
+      `SELECT id FROM users WHERE id=$1 AND school_id=$2`, [id, schoolId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+
+    const result = await pool.query(
+      `UPDATE users SET email=$1 WHERE id=$2 AND school_id=$3 RETURNING id, name, email`,
+      [email.trim().toLowerCase(), id, schoolId]
+    );
+    return res.json(result.rows[0]);
+  } catch (err: any) {
+    if (err?.code === '23505') return res.status(409).json({ error: 'This email is already used by another account' });
+    console.error('[admin/users PUT /:id/email]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── PUT /api/v1/admin/users/parents/:id/email — update parent email ───────────
+router.put('/parents/:id/email', async (req: Request, res: Response) => {
+  try {
+    const schoolId = req.user!.school_id;
+    const { id } = req.params;
+    const { email } = req.body as { email?: string };
+
+    if (!email?.trim()) return res.status(400).json({ error: 'email is required' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+
+    const check = await pool.query(
+      `SELECT id FROM parent_users WHERE id=$1 AND school_id=$2`, [id, schoolId]
+    );
+    if (check.rows.length === 0) return res.status(404).json({ error: 'Parent not found' });
+
+    const result = await pool.query(
+      `UPDATE parent_users SET email=$1 WHERE id=$2 AND school_id=$3 RETURNING id, name, email`,
+      [email.trim().toLowerCase(), id, schoolId]
+    );
+    return res.json(result.rows[0]);
+  } catch (err: any) {
+    if (err?.code === '23505') return res.status(409).json({ error: 'This email is already used by another account' });
+    console.error('[admin/users PUT /parents/:id/email]', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;
+

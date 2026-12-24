@@ -1,9 +1,10 @@
 'use client';
-
+'use client';
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { apiGet, apiPost, apiDelete } from '@/lib/api';
 import { getToken } from '@/lib/auth';
+import PasswordInput from '@/components/ui/PasswordInput';
 
 interface FranchiseDetail {
   id: string;
@@ -205,8 +206,9 @@ export default function FranchiseDetailPage() {
                 onChange={e => setAdminForm(p => ({ ...p, email: e.target.value }))} className={inp} />
               <input type="tel" placeholder="Mobile" value={adminForm.mobile}
                 onChange={e => setAdminForm(p => ({ ...p, mobile: e.target.value }))} className={inp} />
-              <input type="password" placeholder="Password" value={adminForm.password}
-                onChange={e => setAdminForm(p => ({ ...p, password: e.target.value }))} className={inp} />
+              <PasswordInput placeholder="Password" value={adminForm.password}
+                onChange={e => setAdminForm(p => ({ ...p, password: e.target.value }))}
+                inputClassName="py-2 rounded-xl bg-white/5 border-white/10 text-white placeholder-white/30 focus:border-white/40" />
             </div>
             <button type="submit" disabled={creatingAdmin || !adminForm.name}
               className="px-4 py-2 rounded-xl text-sm font-semibold text-white disabled:opacity-40"

@@ -30,6 +30,13 @@ __pycache__/
 .env
 .env.local
 
+# Local-only demo files with credentials — NEVER COMMIT
+docs/demo-local-only.html
+scripts/fetch-demo-creds.js
+scripts/reset-franchise-admin-pw.js
+scripts/reset-demo-passwords.js
+scripts/check-franchise.js
+
 <<<<<<< HEAD
 # OS
 .DS_Store
@@ -44,3 +51,5 @@ Thumbs.db
 # Misc
 git
 >>>>>>> b227f76 (Oakit Pahse1 Complete)
+
+docs/demo-hub.html
