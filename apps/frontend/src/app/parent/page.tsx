@@ -4455,7 +4455,8 @@ function ParentLocationPicker({ onSubmit, saving, onCancel, initialLat, initialL
         <button onClick={onCancel} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
       </div>
       <LocationPickerMap onSubmit={onSubmit} saving={saving}
-        initialLat={initialLat} initialLng={initialLng}
+        initialLat={initialLat !== undefined ? Number(initialLat) : undefined}
+        initialLng={initialLng !== undefined ? Number(initialLng) : undefined}
         initialAddress={initialAddress} initialLandmark={initialLandmark} />
     </div>
   );
