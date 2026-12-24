@@ -381,8 +381,8 @@ export default function ParentTransportPage() {
                     <LocationPicker
                       onSubmit={(lat, lng, address, landmark) => submitLocation(a.student_id, lat, lng, address, landmark)}
                       saving={savingLocation}
-                      initialLat={loc?.latitude}
-                      initialLng={loc?.longitude}
+                      initialLat={loc?.latitude !== undefined ? Number(loc.latitude) : undefined}
+                      initialLng={loc?.longitude !== undefined ? Number(loc.longitude) : undefined}
                       initialAddress={loc?.formatted_address}
                       initialLandmark={loc?.landmark}
                     />
